@@ -322,6 +322,10 @@ func TestCatalog_ParamsAcceptedLive(t *testing.T) {
 			_, r, e := client.Options.Chain(ctx, TestStockSymbol, options.WithExpiry(options.OnExpiration(fx.exp)), options.WithPM(true))
 			return r, e
 		},
+		"options/chain|model": func() (*marketdata.Response, error) {
+			_, r, e := client.Options.Chain(ctx, TestStockSymbol, options.WithChainDate(liveHistDay), options.WithStrikeLimit(1), options.WithModel(options.ModelCRR))
+			return r, e
+		},
 		// ---- options/quotes (single contract) ----
 		"options/quotes|optionSymbol": func() (*marketdata.Response, error) {
 			_, r, e := client.Options.Quote(ctx, fx.occCall)
@@ -344,6 +348,10 @@ func TestCatalog_ParamsAcceptedLive(t *testing.T) {
 			// endpoint ignores a countback that arrives without to=
 			// (verified live), so the bare form would probe nothing.
 			_, r, e := client.Options.Quote(ctx, fx.occCall, options.WithOptionQuoteWindow(options.QuoteLastNUntil(2, recentTo)))
+			return r, e
+		},
+		"options/quotes|model": func() (*marketdata.Response, error) {
+			_, r, e := client.Options.Quote(ctx, fx.occCall, options.WithOptionQuoteWindow(options.QuoteRange(recentFrom, recentTo)), options.WithOptionQuoteModel(options.ModelCRR))
 			return r, e
 		},
 		// ---- options/expirations ----

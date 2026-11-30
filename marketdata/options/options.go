@@ -721,6 +721,43 @@ func QuoteLastNUntil(n int, to time.Time) OptionQuoteWindow {
 }
 
 // ---------------------------------------------------------------------------
+// PricingModel — the historical pricing model, shared by Chain and Quote.
+// ---------------------------------------------------------------------------
+
+// PricingModel is the pricing model of the implied volatility and the greeks
+// on a historical request. [WithModel] sends it on a chain with a
+// [WithChainDate]; [WithOptionQuoteModel] sends it on a quote with a
+// [WithOptionQuoteWindow]. It is for paid plans only.
+//
+// Without a model, American-style contracts use Bjerksund-Stensland and
+// European-style contracts use Black-Scholes-Merton; [ModelDefault] is the
+// same. With [ModelBJS], [ModelCRR] or [ModelBAW], European-style contracts
+// use Black-Scholes-Merton.
+//
+// The SDK sends the value as given and the API validates it:
+//
+//   - HTTP 402 ([sdkerrors.PaymentRequiredError]) on a free or trial plan, or
+//     without a token, also for the demo symbol AAPL.
+//   - HTTP 400 ([sdkerrors.BadRequestError]) on a current chain (no date) or a
+//     current quote (no date, from or to).
+//   - HTTP 400 ([sdkerrors.BadRequestError]) for an unknown name.
+type PricingModel string
+
+const (
+	// ModelBSM is Black-Scholes-Merton for every contract.
+	ModelBSM PricingModel = "bsm"
+	// ModelBJS is Bjerksund-Stensland for American-style contracts.
+	ModelBJS PricingModel = "bjs"
+	// ModelCRR is Cox-Ross-Rubinstein (a binomial tree) for American-style
+	// contracts.
+	ModelCRR PricingModel = "crr"
+	// ModelBAW is Barone-Adesi-Whaley for American-style contracts.
+	ModelBAW PricingModel = "baw"
+	// ModelDefault is the default models, the same as no model.
+	ModelDefault PricingModel = "default"
+)
+
+// ---------------------------------------------------------------------------
 // Chain options.
 // ---------------------------------------------------------------------------
 
@@ -764,6 +801,7 @@ type chainOptions struct {
 	nonstandard        *bool
 	am                 *bool
 	pm                 *bool
+	model              PricingModel
 }
 
 func defaultChainOptions() *chainOptions {
@@ -1011,6 +1049,17 @@ func WithPM(pm bool) ChainOption {
 	})
 }
 
+// WithModel sets the pricing model of the implied volatility and the greeks on
+// a historical chain (one that also sets [WithChainDate]): [ModelBSM],
+// [ModelBJS], [ModelCRR], [ModelBAW] or [ModelDefault]. It is for paid plans
+// only: the API answers HTTP 402 on a free or trial plan or without a token,
+// and HTTP 400 on a current chain. See [PricingModel].
+func WithModel(m PricingModel) ChainOption {
+	return chainOptionFunc(func(o *chainOptions) {
+		o.model = m
+	})
+}
+
 // ---------------------------------------------------------------------------
 // Expiration options.
 // ---------------------------------------------------------------------------
@@ -1070,6 +1119,7 @@ func (f quoteOptionFunc) apply(o *quoteOptions) {
 
 type quoteOptions struct {
 	window OptionQuoteWindow
+	model  PricingModel
 }
 
 // WithOptionQuoteWindow requests a historical quote for a single contract from
@@ -1079,5 +1129,16 @@ type quoteOptions struct {
 func WithOptionQuoteWindow(w OptionQuoteWindow) QuoteOption {
 	return quoteOptionFunc(func(o *quoteOptions) {
 		o.window = w
+	})
+}
+
+// WithOptionQuoteModel sets the pricing model of the implied volatility and the
+// greeks on a historical quote (one that also sets [WithOptionQuoteWindow]):
+// [ModelBSM], [ModelBJS], [ModelCRR], [ModelBAW] or [ModelDefault]. It is for
+// paid plans only: the API answers HTTP 402 on a free or trial plan or without
+// a token, and HTTP 400 on a current quote. See [PricingModel].
+func WithOptionQuoteModel(m PricingModel) QuoteOption {
+	return quoteOptionFunc(func(o *quoteOptions) {
+		o.model = m
 	})
 }
