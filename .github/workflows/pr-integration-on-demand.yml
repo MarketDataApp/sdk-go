@@ -1,0 +1,158 @@
+name: Integration tests on demand
+
+# Comment `/integrationtest` on the first line of a comment on an open pull
+# request to run the live suite against its head commit. Write access required.
+#
+# Ordinary pull requests already run the suite: the `integration-tests` job of
+# tests.yml, which counts towards the required "Tests passed". This is for:
+#   - pull requests from dependabot and from forks, which cannot read the API
+#     token, so the automatic job skips;
+#   - running the suite again without pushing a commit.
+#
+# READ THE DIFF BEFORE COMMENTING. The command runs the pull request's code
+# with the API token in its environment.
+#
+# The result is a comment on the pull request and nothing more. "Tests passed"
+# does not read it, and an issue_comment run is attached to the default branch
+# rather than to the pull request, so branch protection must NOT require it.
+#
+# issue_comment always runs the DEFAULT BRANCH's copy of this file: a change
+# here has no effect until it is merged.
+on:
+  issue_comment:
+    types: [created]
+
+# Each job asks for what it needs. The one that runs the pull request's code
+# gets read access and nothing else.
+permissions: {}
+
+jobs:
+  guard:
+    name: Guard
+    # startsWith rejects prose and quoted replies; the exact match is below.
+    if: >-
+      github.event.issue.pull_request != null &&
+      startsWith(github.event.comment.body, '/integrationtest')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # to react to the comment
+    outputs:
+      head_sha: ${{ steps.pr.outputs.head_sha }}
+    steps:
+      - name: Require the exact command
+        env:
+          BODY: ${{ github.event.comment.body }}
+        run: |
+          first_line=$(printf '%s\n' "$BODY" | sed -n '1p' | tr -d '[:space:]')
+          if [ "$first_line" != "/integrationtest" ]; then
+            echo "::error::Unrecognized command on the first line (expected '/integrationtest')"
+            exit 1
+          fi
+
+      - name: Verify the commenter has write permission
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const login = context.payload.comment.user.login;
+            const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              username: login,
+            });
+            if (!['write', 'maintain', 'admin'].includes(data.permission)) {
+              core.setFailed(`${login} (${data.permission}) cannot run the live suite; write access required.`);
+            }
+
+      - name: Resolve the pull request's head commit
+        id: pr
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.payload.issue.number,
+            });
+            if (pr.state !== 'open') {
+              core.setFailed(`Pull request ${pr.number} is ${pr.state}; refusing to run.`);
+              return;
+            }
+            core.setOutput('head_sha', pr.head.sha);
+
+      - name: React to the comment
+        uses: actions/github-script@v9
+        with:
+          script: |
+            await github.rest.reactions.createForIssueComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              comment_id: context.payload.comment.id,
+              content: 'eyes',
+            });
+
+  integration-tests:
+    name: Integration Tests
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    # On this job and not on the workflow: EVERY comment starts the workflow, so
+    # a workflow-level group would let an unrelated comment cancel the suite.
+    concurrency:
+      group: pr-integration-on-demand-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    steps:
+      # The head commit itself, not the merge ref.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.guard.outputs.head_sha }}
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: 'stable'
+          # Stdlib-only module (no go.sum), so there is nothing to cache.
+          cache: false
+
+      - name: Download dependencies
+        run: go mod download
+
+      # A missing token fails here: the suite's TestMain refuses to report
+      # success in CI without one.
+      - name: Run integration tests
+        env:
+          MARKETDATA_TOKEN: ${{ secrets.MARKETDATA_TOKEN }}
+        run: go test -v -race ./integration/... -tags=integration
+
+  report:
+    name: Report the result
+    needs: [guard, integration-tests]
+    if: always() && needs.guard.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # to comment the result
+    steps:
+      - name: Comment the result on the pull request
+        uses: actions/github-script@v9
+        env:
+          RESULT: ${{ needs.integration-tests.result }}
+          HEAD_SHA: ${{ needs.guard.outputs.head_sha }}
+        with:
+          script: |
+            const { RESULT, HEAD_SHA } = process.env;
+            const text = {
+              success: '✅ On-demand integration tests passed',
+              failure: '❌ On-demand integration tests failed',
+              cancelled: '⚪ On-demand integration tests were cancelled',
+            }[RESULT] ?? `❌ On-demand integration tests did not run (${RESULT})`;
+            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.payload.issue.number,
+              body: `${text} on ${HEAD_SHA}. [View run](${url}).`,
+            });
