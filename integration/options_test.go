@@ -3,10 +3,13 @@
 package integration
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"testing"
 	"time"
 
+	"github.com/MarketDataApp/sdk-go/v2/marketdata"
 	"github.com/MarketDataApp/sdk-go/v2/marketdata/options"
 )
 
@@ -547,6 +550,11 @@ func chainBySymbol(chain *options.OptionsChain) map[string]options.OptionQuote {
 	return m
 }
 
+// sameGreeks reports whether two prices carry the same iv and the same delta.
+func sameGreeks(a, b options.OptionQuote) bool {
+	return math.Abs(a.IV-b.IV) <= 1e-9 && math.Abs(a.Delta-b.Delta) <= 1e-9
+}
+
 // TestOptions_Chain_Model asserts live that the model parameter (API release
 // 3.0.0) reaches the API and changes the computed iv/delta: a historical
 // chain priced under one named model must differ, for at least one contract
@@ -554,7 +562,13 @@ func chainBySymbol(chain *options.OptionsChain) map[string]options.OptionQuote {
 // comparison is always between two EXPLICIT model values — bjs is sent on
 // both sides — never between an explicit value and the unfiltered (no model)
 // call, so it cannot be satisfied by whichever model the API happens to
-// default to for this underlying.
+// default to for this underlying. The default models price AAPL, an
+// American-style underlying, with Bjerksund-Stensland, so ModelDefault must
+// agree with bjs instead.
+//
+// Only contracts with an iv in both snapshots are compared: the SDK decodes a
+// null as zero, so two nulls would look equal and a null against a value would
+// look different.
 func TestOptions_Chain_Model(t *testing.T) {
 	client := setupClient(t)
 	ctx := testContext(t)
@@ -567,12 +581,14 @@ func TestOptions_Chain_Model(t *testing.T) {
 	bjsBySymbol := chainBySymbol(bjs)
 
 	for _, tc := range []struct {
-		name string
-		m    options.PricingModel
+		name      string
+		m         options.PricingModel
+		sameAsBJS bool
 	}{
-		{"BSM", options.ModelBSM},
-		{"CRR", options.ModelCRR},
-		{"BAW", options.ModelBAW},
+		{"BSM", options.ModelBSM, false},
+		{"CRR", options.ModelCRR, false},
+		{"BAW", options.ModelBAW, false},
+		{"Default", options.ModelDefault, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, _, err := client.Options.Chain(ctx, TestStockSymbol,
@@ -581,18 +597,31 @@ func TestOptions_Chain_Model(t *testing.T) {
 			assertNotNil(t, got, "chain should not be nil")
 			assertNotEmpty(t, got.Options, "chain should not be empty")
 
-			differs := false
+			priced, differing := 0, 0
+			example := ""
 			for _, o := range got.Options {
 				b, ok := bjsBySymbol[o.OptionSymbol]
-				if !ok {
+				if !ok || o.IV == 0 || b.IV == 0 {
 					continue
 				}
-				if math.Abs(o.IV-b.IV) > 1e-9 || math.Abs(o.Delta-b.Delta) > 1e-9 {
-					differs = true
-					break
+				priced++
+				if !sameGreeks(o, b) {
+					differing++
+					if example == "" {
+						example = fmt.Sprintf("%s iv %v delta %v, bjs iv %v delta %v",
+							o.OptionSymbol, o.IV, o.Delta, b.IV, b.Delta)
+					}
 				}
 			}
-			if !differs {
+			t.Logf("model=%s: %d of %d priced contracts differ from bjs", tc.m, differing, priced)
+			if priced == 0 {
+				t.Fatalf("model=%s: no contract has an iv under both models, so nothing was compared", tc.m)
+			}
+			if tc.sameAsBJS && differing > 0 {
+				t.Errorf("model=%s differs from model=bjs for %d of %d priced contracts (first: %s)",
+					tc.m, differing, priced, example)
+			}
+			if !tc.sameAsBJS && differing == 0 {
 				t.Errorf("model=%s produced the same iv/delta as model=bjs for every matching contract — "+
 					"the model parameter may not be reaching the API", tc.m)
 			}
@@ -602,53 +631,96 @@ func TestOptions_Chain_Model(t *testing.T) {
 
 // TestOptions_Quote_Model is TestOptions_Chain_Model for a single-contract
 // historical quote: model must reach options/quotes too, and change the
-// computed iv/delta relative to an explicit model=bjs request for the same
-// contract and date.
+// computed iv/delta.
+//
+// The contract is pinned: a deep in-the-money American put, where the early
+// exercise premium keeps the four named models apart. A contract the models
+// cannot price (a far out-of-the-money put with no bid) answers null iv and
+// delta under all of them, which decode as equal zeros; iv and delta are
+// therefore checked for a value before anything is compared.
 func TestOptions_Quote_Model(t *testing.T) {
 	client := setupClient(t)
 	ctx := testContext(t)
 
-	// Resolve a contract that actually existed on liveHistDay from a
-	// historical chain snapshot, rather than guessing a symbol. A put is
-	// preferred: early-exercise premium (where the named models disagree
-	// most) is usually more pronounced there than in a call.
-	chain, _, err := client.Options.Chain(ctx, TestStockSymbol, options.WithChainDate(liveHistDay))
-	assertNoError(t, err, "Chain for quote model fixture")
+	const occSymbol = "AAPL230120P00150000"
+	day := time.Date(2023, 1, 10, 0, 0, 0, 0, time.UTC)
+
+	quotes := map[options.PricingModel]options.OptionQuote{}
+	for _, m := range []options.PricingModel{
+		options.ModelBJS, options.ModelBSM, options.ModelCRR, options.ModelBAW, options.ModelDefault,
+	} {
+		q, _, err := client.Options.Quote(ctx, occSymbol,
+			options.WithOptionQuoteWindow(options.QuoteOnDate(day)),
+			options.WithOptionQuoteModel(m))
+		assertNoError(t, err, "Quote with model="+string(m))
+		if q == nil {
+			t.Fatalf("model=%s: no quote for %s", m, occSymbol)
+		}
+		if q.IV == 0 || q.Delta == 0 {
+			t.Fatalf("model=%s: iv %v, delta %v, want a value for both", m, q.IV, q.Delta)
+		}
+		t.Logf("model=%s: iv %v, delta %v", m, q.IV, q.Delta)
+		quotes[m] = *q
+	}
+
+	distinct := []options.PricingModel{options.ModelBJS, options.ModelBSM, options.ModelCRR, options.ModelBAW}
+	for i, a := range distinct {
+		for _, b := range distinct[i+1:] {
+			if sameGreeks(quotes[a], quotes[b]) {
+				t.Errorf("model=%s and model=%s produced the same iv/delta — "+
+					"the model parameter may not be reaching the API", a, b)
+			}
+		}
+	}
+	if !sameGreeks(quotes[options.ModelDefault], quotes[options.ModelBJS]) {
+		t.Errorf("model=default = iv %v delta %v, want the model=bjs values iv %v delta %v",
+			quotes[options.ModelDefault].IV, quotes[options.ModelDefault].Delta,
+			quotes[options.ModelBJS].IV, quotes[options.ModelBJS].Delta)
+	}
+}
+
+// assertHTTP400 fails unless err is the SDK's error for an HTTP 400 answer
+// from the API.
+func assertHTTP400(t *testing.T, err error, msg string) {
+	t.Helper()
+	var badReq *marketdata.BadRequestError
+	if !errors.As(err, &badReq) {
+		t.Fatalf("%s: error = %v (%T), want an HTTP 400 BadRequestError", msg, err, err)
+	}
+	assertEqual(t, badReq.StatusCode, 400, msg)
+}
+
+// TestOptions_Chain_ModelOnCurrentIsRejected proves that a named bjs reaches
+// options/chain. No price can: bjs is what an American-style contract gets
+// anyway. The API documents a 400 for a model on a current chain, so the same
+// request must succeed without the model and fail with it.
+func TestOptions_Chain_ModelOnCurrentIsRejected(t *testing.T) {
+	client := setupClient(t)
+	ctx := testContext(t)
+
+	_, _, err := client.Options.Chain(ctx, TestStockSymbol, options.WithStrikeLimit(1))
+	assertNoError(t, err, "current chain without a model")
+
+	_, _, err = client.Options.Chain(ctx, TestStockSymbol,
+		options.WithStrikeLimit(1), options.WithModel(options.ModelBJS))
+	assertHTTP400(t, err, "current chain with model=bjs")
+}
+
+// TestOptions_Quote_ModelOnCurrentIsRejected is
+// TestOptions_Chain_ModelOnCurrentIsRejected for options/quotes.
+func TestOptions_Quote_ModelOnCurrentIsRejected(t *testing.T) {
+	client := setupClient(t)
+	ctx := testContext(t)
+
+	chain, _, err := client.Options.Chain(ctx, TestStockSymbol, options.WithStrikeLimit(1))
+	assertNoError(t, err, "current chain for a listed contract")
 	assertNotNil(t, chain, "chain should not be nil")
 	assertNotEmpty(t, chain.Options, "chain should not be empty")
 	occSymbol := chain.Options[0].OptionSymbol
-	for _, o := range chain.Options {
-		if o.Type == options.Put {
-			occSymbol = o.OptionSymbol
-			break
-		}
-	}
 
-	bjs, _, err := client.Options.Quote(ctx, occSymbol,
-		options.WithOptionQuoteWindow(options.QuoteOnDate(liveHistDay)),
-		options.WithOptionQuoteModel(options.ModelBJS))
-	assertNoError(t, err, "Quote with model=bjs")
-	assertNotNil(t, bjs, "bjs quote should not be nil")
+	_, _, err = client.Options.Quote(ctx, occSymbol)
+	assertNoError(t, err, "current quote without a model")
 
-	for _, tc := range []struct {
-		name string
-		m    options.PricingModel
-	}{
-		{"BSM", options.ModelBSM},
-		{"CRR", options.ModelCRR},
-		{"BAW", options.ModelBAW},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, _, err := client.Options.Quote(ctx, occSymbol,
-				options.WithOptionQuoteWindow(options.QuoteOnDate(liveHistDay)),
-				options.WithOptionQuoteModel(tc.m))
-			assertNoError(t, err, "Quote with model="+string(tc.m))
-			assertNotNil(t, got, "quote should not be nil")
-
-			if math.Abs(got.IV-bjs.IV) <= 1e-9 && math.Abs(got.Delta-bjs.Delta) <= 1e-9 {
-				t.Errorf("model=%s produced the same iv/delta as model=bjs — "+
-					"the model parameter may not be reaching the API", tc.m)
-			}
-		})
-	}
+	_, _, err = client.Options.Quote(ctx, occSymbol, options.WithOptionQuoteModel(options.ModelBJS))
+	assertHTTP400(t, err, "current quote with model=bjs")
 }
