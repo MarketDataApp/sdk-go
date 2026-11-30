@@ -35,7 +35,7 @@ option symbol is required.
   - `options.WithOptionQuoteWindow(w OptionQuoteWindow)` — request a historical quote from a single [`OptionQuoteWindow`](#optionquotewindow) value. Omitting it returns the current quote. Build the window with exactly one of:
     - `options.QuoteOnDate(t time.Time)` — the contract's quote on a single historical date (`date=YYYY-MM-DD`).
     - `options.QuoteRange(from, to time.Time)` — the contract's quotes across an explicit date range (`from=...&to=...`).
-  - `options.WithOptionQuoteModel(m PricingModel)` — the pricing model of the implied volatility and the greeks on a historical request (`WithOptionQuoteWindow`). Paid plans only. Without it, American-style contracts use Bjerksund-Stensland and European-style contracts use Black-Scholes-Merton. One of:
+  - `options.WithOptionQuoteModel(m PricingModel)` — the pricing model of the implied volatility and the greeks on a historical request. It needs a window with a date: `QuoteOnDate`, `QuoteRange` or `QuoteLastNUntil`. Paid plans only. Without it, American-style contracts use Bjerksund-Stensland and European-style contracts use Black-Scholes-Merton. One of:
     - `options.ModelBSM` — Black-Scholes-Merton for every contract.
     - `options.ModelBJS` — Bjerksund-Stensland for American-style contracts.
     - `options.ModelCRR` — Cox-Ross-Rubinstein (a binomial tree) for American-style contracts.
@@ -59,7 +59,7 @@ option symbol is required.
 - **No-data behavior.** If the API has no data for the request (HTTP 404), `Quote` returns a `nil` quote, a response whose `NoData` field is `true`, and a `nil` error. Check for a `nil` quote before use.
 - **`WithOptionQuoteModel` errors.** The SDK sends the model as given and the API validates it:
   - HTTP 402 (`PaymentRequiredError`) on a free or trial plan, or without a token (also for an AAPL contract, the demo symbol): `The model parameter is only available for paying users.`
-  - HTTP 400 (`BadRequestError`) on a current quote (no `WithOptionQuoteWindow`): `The 'model' parameter applies only to historical requests (date=, or from= and to=) without source=.`
+  - HTTP 400 (`BadRequestError`) without a date in the request (no `WithOptionQuoteWindow`; to the API, a `countback` without `to` is not a historical request either): `The 'model' parameter applies only to historical requests (date=, or from= and to=) without source=.`
   - HTTP 400 (`BadRequestError`) for an unknown name: `Invalid model. Use one of: bsm, bjs, crr, baw.`
 
 ## Quotes
