@@ -2480,6 +2480,7 @@ func TestChain_ModelIsTyped(t *testing.T) {
 		{"BJS", ModelBJS, "bjs"},
 		{"CRR", ModelCRR, "crr"},
 		{"BAW", ModelBAW, "baw"},
+		{"Default", ModelDefault, "default"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2556,6 +2557,7 @@ func TestQuote_ModelIsTyped(t *testing.T) {
 		{"BJS", ModelBJS, "bjs"},
 		{"CRR", ModelCRR, "crr"},
 		{"BAW", ModelBAW, "baw"},
+		{"Default", ModelDefault, "default"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2619,5 +2621,59 @@ func TestWithOptionQuoteModel_StoresModel(t *testing.T) {
 	WithOptionQuoteModel(ModelBAW).apply(opts)
 	if opts.model != ModelBAW {
 		t.Errorf("model = %q, want %q", opts.model, ModelBAW)
+	}
+}
+
+// TestQuoteModel_ReachesEveryQuoteMethod pins that every method calling
+// options/quotes sends the model on every request it makes, batches included.
+func TestQuoteModel_ReachesEveryQuoteMethod(t *testing.T) {
+	const call, put = "AAPL230120C00150000", "AAPL230120P00150000"
+	ctx := context.Background()
+	batch := []string{call, put}
+	opt := WithOptionQuoteModel(ModelCRR)
+
+	for _, tc := range []struct {
+		name     string
+		requests int
+		run      func(*Service) error
+	}{
+		{"Quote", 1, func(s *Service) error { _, _, err := s.Quote(ctx, call, opt); return err }},
+		{"GetQuote", 1, func(s *Service) error { _, err := s.GetQuote(call, opt); return err }},
+		{"QuoteHistory", 1, func(s *Service) error { _, _, err := s.QuoteHistory(ctx, call, opt); return err }},
+		{"GetQuoteHistory", 1, func(s *Service) error { _, err := s.GetQuoteHistory(call, opt); return err }},
+		{"Quotes", 2, func(s *Service) error { _, _, err := s.Quotes(ctx, batch, opt); return err }},
+		{"Quotes/single", 1, func(s *Service) error { _, _, err := s.Quotes(ctx, batch[:1], opt); return err }},
+		{"GetQuotes", 2, func(s *Service) error { _, err := s.GetQuotes(batch, opt); return err }},
+		{"QuotesBySymbol", 2, func(s *Service) error { _, _, err := s.QuotesBySymbol(ctx, batch, opt); return err }},
+		{"GetQuotesBySymbol", 2, func(s *Service) error { _, err := s.GetQuotesBySymbol(batch, opt); return err }},
+		{"CSV/Quote", 1, func(s *Service) error { _, err := s.AsCSV().Quote(ctx, call, opt); return err }},
+		{"CSV/Quotes", 2, func(s *Service) error { _, err := s.AsCSV().Quotes(ctx, batch, opt); return err }},
+		{"HTML/Quote", 1, func(s *Service) error { _, err := s.asHTML().Quote(ctx, call, opt); return err }},
+		{"HTML/Quotes", 2, func(s *Service) error { _, err := s.asHTML().Quotes(ctx, batch, opt); return err }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var models []string
+			svc := newTestService(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				models = append(models, r.URL.Query().Get("model"))
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"s": "ok", "optionSymbol": []string{call}})
+			}))
+			if err := tc.run(svc); err != nil {
+				t.Fatalf("error = %v", err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(models) != tc.requests {
+				t.Fatalf("made %d requests, want %d", len(models), tc.requests)
+			}
+			for _, m := range models {
+				if m != "crr" {
+					t.Errorf("model = %q, want crr on every request", m)
+				}
+			}
+		})
 	}
 }

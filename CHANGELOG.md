@@ -8,8 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- `options.PricingModel` (new string type), `options.ModelBSM`, `options.ModelBJS`, `options.ModelCRR`, `options.ModelBAW`: select the historical pricing model (Black-Scholes-Merton, Bjerksund-Stensland, Cox-Ross-Rubinstein, Barone-Adesi-Whaley) for `Chain` and `Quote` on historical requests (API release 3.0.0).
-- `options.WithModel` and `options.WithOptionQuoteModel`: functional options to request a specific pricing model when fetching a historical chain or quote (API release 3.0.0).
+- `options.PricingModel` (new string type) with `options.ModelBSM`, `options.ModelBJS`, `options.ModelCRR`, `options.ModelBAW` and `options.ModelDefault`: the pricing model of the implied volatility and the greeks on a historical chain or quote (Black-Scholes-Merton, Bjerksund-Stensland, Cox-Ross-Rubinstein, Barone-Adesi-Whaley, and the default models, the same as no model). Paid plans only: the API answers HTTP 402 on a free or trial plan or without a token, and HTTP 400 on a current request or an unknown name (API release 3.0.0).
+- `options.WithModel` for `Chain` and `options.WithOptionQuoteModel` for `Quote`, `QuoteHistory`, `Quotes` and `QuotesBySymbol`, and their CSV forms: send a `PricingModel` as the API's `model` parameter (API release 3.0.0).
 - `options.InDTEs(days ...int)`, `options.DTERange(lo, hi int)`, `options.MinDTE(days int)`, and `options.MaxDTE(days int)`: new `options.ExpiryFilter` constructors for the dte parameter's new string-syntax forms — a comma-separated list (`dte=7,30,60`), a range that includes both ends (`dte=30-45`), and at-least / at-most bounds that include the given value (`dte=>=60`, `dte=<=60`) (API release 2.0.0). `options.InDTE(days int)` remains unchanged.
 
 ## [2.0.0] - 2026-09-02

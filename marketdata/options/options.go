@@ -724,49 +724,37 @@ func QuoteLastNUntil(n int, to time.Time) OptionQuoteWindow {
 // PricingModel — the historical pricing model, shared by Chain and Quote.
 // ---------------------------------------------------------------------------
 
-// PricingModel selects the pricing model the API uses to compute iv and the
-// greeks on a historical [Service.Chain] request (one that sets
-// [WithChainDate]) or a historical [Service.Quote]/[Service.QuoteHistory]
-// request (one whose [OptionQuoteWindow] sets date, from, or to), passed to
-// [WithModel] and [WithOptionQuoteModel] respectively. It is a closed set of
-// API keywords rather than a free string, so a typo cannot reach the wire as
-// a silently-ignored parameter — the same reasoning as [Moneyness].
+// PricingModel is the pricing model of the implied volatility and the greeks
+// on a historical request. [WithModel] sends it on a chain with a
+// [WithChainDate]; [WithOptionQuoteModel] sends it on a quote with a
+// [WithOptionQuoteWindow]. It is for paid plans only.
 //
-// [ModelBSM] (Black-Scholes-Merton) prices every contract. [ModelBJS]
-// (Bjerksund-Stensland 2002), [ModelCRR] (Cox-Ross-Rubinstein binomial tree),
-// and [ModelBAW] (Barone-Adesi-Whaley) price the American contracts, and the
-// European contracts keep BSM.
+// Without a model, American-style contracts use Bjerksund-Stensland and
+// European-style contracts use Black-Scholes-Merton; [ModelDefault] is the
+// same. With [ModelBJS], [ModelCRR] or [ModelBAW], European-style contracts
+// use Black-Scholes-Merton.
 //
-// Leaving the parameter unset (the zero value, or simply not calling
-// [WithModel]/[WithOptionQuoteModel]) is not the same as naming a model
-// explicitly: by default, American contracts use BJS and European contracts
-// use BSM, with broker conventions applied on top (a contract without a bid
-// is priced from half its ask, a contract priced at or below the model's
-// floor gets the greeks of an option with no time value, a contract on its
-// expiration day gets its greeks at expiration, and delta stays within
-// [-1, 1]). Naming a model explicitly returns that model's own output
-// instead: those contracts get null iv/greeks where the model has no value
-// for them, and delta is whatever the named model computes, without the
-// broker conventions above.
+// The SDK sends the value as given and the API validates it:
 //
-// A historical request that omits the required date (on Chain) or
-// date/from/to (on Quote and QuoteHistory) is rejected by the API with HTTP
-// 400 when a model is set; the SDK sends the parameter as given and does not
-// pre-validate the combination — see [Service.Chain] and [Service.Quote].
+//   - HTTP 402 ([sdkerrors.PaymentRequiredError]) on a free or trial plan, or
+//     without a token, also for the demo symbol AAPL.
+//   - HTTP 400 ([sdkerrors.BadRequestError]) on a current chain (no date) or a
+//     current quote (no date, from or to).
+//   - HTTP 400 ([sdkerrors.BadRequestError]) for an unknown name.
 type PricingModel string
 
 const (
-	// ModelBSM prices every contract with Black-Scholes-Merton.
+	// ModelBSM is Black-Scholes-Merton for every contract.
 	ModelBSM PricingModel = "bsm"
-	// ModelBJS prices American contracts with Bjerksund-Stensland 2002
-	// (European contracts keep BSM).
+	// ModelBJS is Bjerksund-Stensland for American-style contracts.
 	ModelBJS PricingModel = "bjs"
-	// ModelCRR prices American contracts with a Cox-Ross-Rubinstein binomial
-	// tree (European contracts keep BSM).
+	// ModelCRR is Cox-Ross-Rubinstein (a binomial tree) for American-style
+	// contracts.
 	ModelCRR PricingModel = "crr"
-	// ModelBAW prices American contracts with Barone-Adesi-Whaley (European
-	// contracts keep BSM).
+	// ModelBAW is Barone-Adesi-Whaley for American-style contracts.
 	ModelBAW PricingModel = "baw"
+	// ModelDefault is the default models, the same as no model.
+	ModelDefault PricingModel = "default"
 )
 
 // ---------------------------------------------------------------------------
@@ -1061,12 +1049,11 @@ func WithPM(pm bool) ChainOption {
 	})
 }
 
-// WithModel sets the pricing model for a historical chain's (one that also
-// sets [WithChainDate]) iv and greeks, using one of [ModelBSM], [ModelBJS],
-// [ModelCRR], or [ModelBAW]. See [PricingModel] for what each model computes
-// and how an explicit model's output differs from the default. Leaving this
-// option off is not the same as any one of the four values — see
-// [PricingModel].
+// WithModel sets the pricing model of the implied volatility and the greeks on
+// a historical chain (one that also sets [WithChainDate]): [ModelBSM],
+// [ModelBJS], [ModelCRR], [ModelBAW] or [ModelDefault]. It is for paid plans
+// only: the API answers HTTP 402 on a free or trial plan or without a token,
+// and HTTP 400 on a current chain. See [PricingModel].
 func WithModel(m PricingModel) ChainOption {
 	return chainOptionFunc(func(o *chainOptions) {
 		o.model = m
@@ -1145,12 +1132,11 @@ func WithOptionQuoteWindow(w OptionQuoteWindow) QuoteOption {
 	})
 }
 
-// WithOptionQuoteModel sets the pricing model for a historical quote's (one
-// whose [OptionQuoteWindow] sets date, from, or to) iv and greeks, using one
-// of [ModelBSM], [ModelBJS], [ModelCRR], or [ModelBAW]. See [PricingModel]
-// for what each model computes and how an explicit model's output differs
-// from the default. Leaving this option off is not the same as any one of
-// the four values — see [PricingModel].
+// WithOptionQuoteModel sets the pricing model of the implied volatility and the
+// greeks on a historical quote (one that also sets [WithOptionQuoteWindow]):
+// [ModelBSM], [ModelBJS], [ModelCRR], [ModelBAW] or [ModelDefault]. It is for
+// paid plans only: the API answers HTTP 402 on a free or trial plan or without
+// a token, and HTTP 400 on a current quote. See [PricingModel].
 func WithOptionQuoteModel(m PricingModel) QuoteOption {
 	return quoteOptionFunc(func(o *quoteOptions) {
 		o.model = m
