@@ -726,9 +726,8 @@ func QuoteLastNUntil(n int, to time.Time) OptionQuoteWindow {
 
 // PricingModel is the pricing model of the implied volatility and the greeks
 // on a historical request. [WithModel] sends it on a chain with a
-// [WithChainDate]; [WithOptionQuoteModel] sends it on a quote with a window
-// that has a date: [QuoteOnDate], [QuoteRange] or [QuoteLastNUntil]. It is for
-// paid plans only.
+// [WithChainDate]; [WithOptionQuoteModel] sends it on a quote with a
+// [WithOptionQuoteWindow]. It is for paid plans only.
 //
 // Without a model, American-style contracts use Bjerksund-Stensland and
 // European-style contracts use Black-Scholes-Merton; [ModelDefault] is the
@@ -740,8 +739,7 @@ func QuoteLastNUntil(n int, to time.Time) OptionQuoteWindow {
 //   - HTTP 402 ([sdkerrors.PaymentRequiredError]) on a free or trial plan, or
 //     without a token, also for the demo symbol AAPL.
 //   - HTTP 400 ([sdkerrors.BadRequestError]) on a current chain (no date) or a
-//     current quote (no date, from or to). A countback without to is not a
-//     historical request either.
+//     current quote (no date, from or to).
 //   - HTTP 400 ([sdkerrors.BadRequestError]) for an unknown name.
 type PricingModel string
 
@@ -1135,11 +1133,10 @@ func WithOptionQuoteWindow(w OptionQuoteWindow) QuoteOption {
 }
 
 // WithOptionQuoteModel sets the pricing model of the implied volatility and the
-// greeks on a historical quote: [ModelBSM], [ModelBJS], [ModelCRR], [ModelBAW]
-// or [ModelDefault]. It needs a window with a date: [QuoteOnDate], [QuoteRange]
-// or [QuoteLastNUntil]. Without a window the API answers HTTP 400
-// ([sdkerrors.BadRequestError]). It is for paid plans only: the API answers
-// HTTP 402 on a free or trial plan or without a token. See [PricingModel].
+// greeks on a historical quote (one that also sets [WithOptionQuoteWindow]):
+// [ModelBSM], [ModelBJS], [ModelCRR], [ModelBAW] or [ModelDefault]. It is for
+// paid plans only: the API answers HTTP 402 on a free or trial plan or without
+// a token, and HTTP 400 on a current quote. See [PricingModel].
 func WithOptionQuoteModel(m PricingModel) QuoteOption {
 	return quoteOptionFunc(func(o *quoteOptions) {
 		o.model = m
