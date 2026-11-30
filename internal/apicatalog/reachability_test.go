@@ -142,7 +142,7 @@ func TestCatalogReachability(t *testing.T) {
 		options.WithMinBid(1), options.WithMaxBid(2), options.WithMinAsk(1), options.WithMaxAsk(2),
 		options.WithMaxBidAskSpread(1), options.WithMaxBidAskSpreadPct(1), options.WithMinOpenInterest(1), options.WithMinVolume(1),
 		options.WithExpirationTypes(options.IncludeExpirationTypes(options.Weekly, options.Monthly, options.Quarterly)),
-		options.WithNonstandard(true), options.WithAM(true), options.WithPM(true))
+		options.WithNonstandard(true), options.WithAM(true), options.WithPM(true), options.WithModel(options.ModelCRR))
 	_, _, _ = client.Options.Chain(ctx, "AAPL", options.WithExpiry(options.InDTE(30)))
 	_, _, _ = client.Options.Chain(ctx, "AAPL", options.WithExpiry(options.InMonthOfYear(12, 2026)))
 	_, _, _ = client.Options.Chain(ctx, "AAPL", options.WithStrike(options.ByDelta(0.3)))
@@ -150,7 +150,7 @@ func TestCatalogReachability(t *testing.T) {
 	_, _, _ = client.Options.Chain(ctx, "AAPL", options.WithExpiry(options.AllExpirations()))
 	_, _, _ = client.Options.Chain(ctx, "AAPL", options.WithStrike(options.Strikes(150, 160)))
 	_, _, _ = client.Options.Chain(ctx, "AAPL", options.WithStrike(options.ByDeltas(0.16, 0.3)))
-	_, _, _ = client.Options.Quote(ctx, "AAPL260717C00150000", options.WithOptionQuoteWindow(options.QuoteOnDate(d)))
+	_, _, _ = client.Options.Quote(ctx, "AAPL260717C00150000", options.WithOptionQuoteWindow(options.QuoteOnDate(d)), options.WithOptionQuoteModel(options.ModelCRR))
 	_, _, _ = client.Options.Quote(ctx, "AAPL260717C00150000", options.WithOptionQuoteWindow(options.QuoteRange(a, b)))
 	_, _, _ = client.Options.Quote(ctx, "AAPL260717C00150000", options.WithOptionQuoteWindow(options.QuoteLastN(5)))
 	_, _, _ = client.Options.Quote(ctx, "AAPL260717C00150000", options.WithOptionQuoteWindow(options.QuoteLastNUntil(5, b)))

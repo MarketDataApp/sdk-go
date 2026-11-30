@@ -151,12 +151,14 @@ func optionsParams() []Param {
 		{"options/chain", "nonstandard", "bool", "", "nonstandard contracts", "options.WithNonstandard(true)", q},
 		{"options/chain", "am", "bool", "", "AM-settled", "options.WithAM(true)", q},
 		{"options/chain", "pm", "bool", "", "PM-settled", "options.WithPM(true)", q},
+		{"options/chain", "model", "enum", "", "bsm|bjs|crr|baw|default, historical (date) only; paid plans only", "options.WithModel(...)", q},
 		// options/quotes (single contract)
 		{"options/quotes", "optionSymbol", "string", "", "OCC symbol", "Options.Quote(ctx, optionSymbol)", Path},
 		{"options/quotes", "date", "date", "window", "historical day", "options.WithOptionQuoteWindow(options.QuoteOnDate(d))", q},
 		{"options/quotes", "from", "date", "window", "range start", "options.WithOptionQuoteWindow(options.QuoteRange)", q},
 		{"options/quotes", "to", "date", "window", "range end / countback anchor", "options.WithOptionQuoteWindow(options.QuoteRange/QuoteLastNUntil)", q},
 		{"options/quotes", "countback", "int", "window", "N most recent quotes", "options.WithOptionQuoteWindow(options.QuoteLastN/QuoteLastNUntil)", q},
+		{"options/quotes", "model", "enum", "", "bsm|bjs|crr|baw|default, historical (date, or from and to) only; paid plans only", "options.WithOptionQuoteModel(...)", q},
 		// options/expirations
 		{"options/expirations", "symbol", "string", "", "underlying ticker", "Options.Expirations(ctx, symbol)", Path},
 		{"options/expirations", "strike", "float", "", "limit to strike", "options.WithExpirationStrike(x)", q},
