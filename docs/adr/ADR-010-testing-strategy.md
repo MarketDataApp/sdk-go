@@ -152,5 +152,5 @@ The SDK enforces Go code style standards as part of CI:
 - Golden file testing for response parsing validation
 - Benchmark tests for performance-critical paths
 - **Unit tests** run on every PR and push to main, across multiple Go versions
-- **Integration tests** run on every PR and in release pipelines; excluded from per-commit/push jobs and default local test runs
+- **Integration tests** run on every PR that changes more than documentation, and in release pipelines; excluded from per-commit/push jobs and default local test runs. PRs from dependabot or a fork cannot read the API token, so a maintainer runs the suite there by commenting `/integrationtest`
 - Integration tests gated by environment variable (e.g., `MARKETDATA_TOKEN`), skip gracefully if not set

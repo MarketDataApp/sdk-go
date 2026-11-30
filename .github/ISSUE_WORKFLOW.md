@@ -294,7 +294,9 @@ Closing due to inactivity. If you can provide the requested information, feel fr
 
 9. [ ] **Add a CHANGELOG entry** under `## [Unreleased]`.
 10. [ ] **Commit** as `fix: description (closes #NNN)`.
-11. [ ] **Open a PR** against `main`. Integration tests run on every PR.
+11. [ ] **Open a PR** against `main`. Integration tests run on every PR, except
+    documentation-only ones and PRs from dependabot or a fork, which cannot read the API
+    token. For those, a maintainer reads the diff and comments `/integrationtest`.
 
 > **Stacking a PR on another PR?** Retarget it to `main` as soon as a reviewer
 > approves it. Do not wait for its base to merge. A PR merged into a base branch that
