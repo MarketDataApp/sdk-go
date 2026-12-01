@@ -35,6 +35,16 @@ option symbol is required.
   - `options.WithOptionQuoteWindow(w OptionQuoteWindow)` — request a historical quote from a single [`OptionQuoteWindow`](#optionquotewindow) value. Omitting it returns the current quote. Build the window with exactly one of:
     - `options.QuoteOnDate(t time.Time)` — the contract's quote on a single historical date (`date=YYYY-MM-DD`).
     - `options.QuoteRange(from, to time.Time)` — the contract's quotes across an explicit date range (`from=...&to=...`).
+  - `options.WithOptionQuoteModel(m PricingModel)` — the pricing model of the implied volatility and the greeks on a historical request (`WithOptionQuoteWindow`). Paid plans only. Without it, American-style contracts use Bjerksund-Stensland and European-style contracts use Black-Scholes-Merton. One of:
+    - `options.ModelBSM` — Black-Scholes-Merton for every contract.
+    - `options.ModelBJS` — Bjerksund-Stensland for American-style contracts.
+    - `options.ModelCRR` — Cox-Ross-Rubinstein (a binomial tree) for American-style contracts.
+    - `options.ModelBAW` — Barone-Adesi-Whaley for American-style contracts.
+    - `options.ModelDefault` — the default models, the same as not using `WithOptionQuoteModel`.
+
+    With `ModelBJS`, `ModelCRR` or `ModelBAW`, European-style contracts use Black-Scholes-Merton.
+
+    See [How to Choose an Option Pricing Model](https://www.marketdata.app/education/options/option-pricing-models/) for how the models differ and how to choose one.
 
 ### Returns
 
@@ -47,6 +57,10 @@ option symbol is required.
 - **The date window is compile-time exclusive.** Because `OptionQuoteWindow` is a single sealed-union value, the API's mutually-exclusive `date` and `from`/`to` parameters can never be combined by mistake (sending both returns HTTP 400).
 - **Validation happens before the network call.** A zero date, or a `from` after its `to`, is rejected with a `marketdata.ValidationError` before any request is made.
 - **No-data behavior.** If the API has no data for the request (HTTP 404), `Quote` returns a `nil` quote, a response whose `NoData` field is `true`, and a `nil` error. Check for a `nil` quote before use.
+- **`WithOptionQuoteModel` errors.** The SDK sends the model as given and the API validates it:
+  - HTTP 402 (`PaymentRequiredError`) on a free or trial plan, or without a token (also for an AAPL contract, the demo symbol): `The model parameter is only available for paying users.`
+  - HTTP 400 (`BadRequestError`) on a current quote (no `WithOptionQuoteWindow`): `The 'model' parameter applies only to historical requests (date=, or from= and to=) without source=.`
+  - HTTP 400 (`BadRequestError`) for an unknown name: `Invalid model. Use one of: bsm, bjs, crr, baw.`
 
 ## Quotes
 
@@ -170,6 +184,25 @@ if err != nil {
 _ = series
 ```
 
+### Pricing model
+
+```go
+ctx := context.Background()
+
+// A historical quote priced with Barone-Adesi-Whaley. Paid plans only.
+quote, _, err := client.Options.Quote(ctx, "AAPL271217C00250000",
+	options.WithOptionQuoteWindow(options.QuoteOnDate(
+		time.Date(2025, time.January, 2, 0, 0, 0, 0, time.UTC))),
+	options.WithOptionQuoteModel(options.ModelBAW),
+)
+if err != nil {
+	log.Fatal(err)
+}
+if quote != nil {
+	fmt.Printf("IV: %.4f  Delta: %.4f\n", quote.IV, quote.Delta)
+}
+```
+
 ### Multiple symbols
 
 ```go
@@ -216,7 +249,7 @@ cannot be combined.
 type OptionQuote struct {
 	OptionSymbol    string     `json:"optionSymbol"`    // OCC option symbol
 	Underlying      string     `json:"underlying"`      // underlying stock symbol
-	Expiration      time.Time  `json:"expiration"`      // expiration date
+	Expiration      time.Time  `json:"expiration"`      // settlement value time
 	Strike          float64    `json:"strike"`          // strike price
 	Type            OptionType `json:"side"`            // "call" or "put"
 	Bid             float64    `json:"bid"`             // bid price

@@ -108,7 +108,7 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version: ${{ matrix.go-version }}
           # Stdlib-only module (no go.sum) — nothing to cache; disabling also
@@ -157,7 +157,7 @@ jobs:
         # coverage.out profile from the step above so the README Coverage badge
         # populates. fail_ci_if_error:false keeps CI green if CODECOV_TOKEN is
         # unset; this repo is public, so tokenless upload works either way.
-        uses: codecov/codecov-action@v6
+        uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.out
@@ -176,7 +176,7 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           # govulncheck must analyze the newest patched stdlib: an older
           # toolchain re-flags stdlib CVEs that are fixed only in the latest
@@ -207,7 +207,7 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version: 'stable'
           # Stdlib-only module (no go.sum) — nothing to cache; disabling also
@@ -224,16 +224,31 @@ jobs:
     name: Integration Tests
     needs: changes
     runs-on: ubuntu-latest
-    # Run on releases, on all PRs, and whenever a calling workflow asks
-    # (tag-and-release.yml does, so a release is gated on the live API).
+    # Run on releases, on pull requests that can read the API token, and
+    # whenever a calling workflow asks (tag-and-release.yml does, so a release
+    # is gated on the live API).
     #
-    # The existing clauses are parenthesised because the documentation gate is
-    # ANDed onto all of them: a pull request that changes only markdown must not
-    # spend live API quota. `!= 'false'` and not `== 'true'`, so a failed gate
-    # still runs the suite.
-    if: |
+    # A pull request opened by dependabot or coming from a fork receives no
+    # repository secrets, so the suite can only fail there. It skips, and a
+    # maintainer runs it with `/integrationtest`: see
+    # pr-integration-on-demand.yml.
+    #
+    # The test reads the AUTHOR of the pull request and not `github.actor`,
+    # which is whoever triggered this run. A maintainer who reopens a dependabot
+    # pull request becomes the actor, and the run then does receive the token:
+    # a freshly bumped dependency would reach it without anybody having decided
+    # so. A deleted head repository reads as empty, so it skips too.
+    #
+    # The documentation gate is ANDed onto every clause: a pull request that
+    # changes only markdown must not spend live API quota.
+    #
+    # KEEP IN STEP with LIVE_APPLIES in `tests-passed`, which is this same
+    # expression.
+    if: >-
       (github.event_name == 'release' ||
-      github.event_name == 'pull_request' ||
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository) ||
       inputs.run_integration) &&
       needs.changes.outputs.code != 'false'
     steps:
@@ -242,7 +257,7 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version: 'stable'
           # Stdlib-only module (no go.sum) — nothing to cache; disabling also
@@ -270,7 +285,7 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version: 'stable'
           # Stdlib-only module (no go.sum) — nothing to cache; disabling also
@@ -289,10 +304,14 @@ jobs:
           # advances: v2.12.2 was built with go1.25.12 and started failing the
           # moment Go 1.27.0 became stable, reporting typecheck errors inside
           # the runner's own stdlib (`could not import math/rand/v2`) rather
-          # than in this repository. v2.13.1 is built with go1.27.0. If Lint
-          # fails with errors whose paths point at hostedtoolcache rather than
-          # at our files, this pin is what needs bumping.
-          version: v2.13.1
+          # than in this repository. A patch release can do it too: v2.13.1,
+          # built with go1.27.0, fails on Go 1.27.3 (`export data version 5 is
+          # greater than maximum supported version 4`), because 1.27.3 writes
+          # its stdlib's export data in a newer format than v2.13.1's
+          # x/tools reads; v2.15.0 reads it. If Lint fails with errors whose
+          # paths point at hostedtoolcache rather than at our files, this pin
+          # is what needs bumping.
+          version: v2.15.0
 
   example-apps:
     needs: changes
@@ -310,7 +329,7 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version: 'stable'
           # Stdlib-only module (no go.sum) — nothing to cache; disabling also
@@ -343,6 +362,15 @@ jobs:
           R3: ${{ needs.lint.result }}
           R4: ${{ needs.example-apps.result }}
           R5: ${{ needs.integration-tests.result }}
+          # The `if:` of `integration-tests`, word for word, so a skip can be
+          # checked against the only reasons that job has for one.
+          LIVE_APPLIES: >-
+            ${{ (github.event_name == 'release' ||
+            (github.event_name == 'pull_request' &&
+            github.event.pull_request.user.login != 'dependabot[bot]' &&
+            github.event.pull_request.head.repo.full_name == github.repository) ||
+            inputs.run_integration) &&
+            needs.changes.outputs.code != 'false' }}
         run: |
           echo "gate said code=${CODE:-<nothing: the gate itself failed>}"
           echo "unit-tests: ${R0}"
@@ -350,7 +378,7 @@ jobs:
           echo "negative-compile: ${R2}"
           echo "lint: ${R3}"
           echo "example-apps: ${R4}"
-          echo "integration-tests: ${R5}"
+          echo "integration-tests: ${R5} (applies to this run: ${LIVE_APPLIES:-false})"
 
           # Two classes of job, because they skip for different reasons.
           #
@@ -371,15 +399,18 @@ jobs:
             esac
           done
 
-          # LENIENT jobs carry conditions of their own that predate this gate: the
-          # live suite does not run on an ordinary push, and it does not run for
-          # dependabot, which cannot read the token. Branch protection already
-          # treats those skips as passing, so this must too. A FAILURE still
-          # fails.
-          for result in "${R5}"; do
-            case "$result" in
-              success|skipped) ;;
-              *) echo "A conditional job reported: $result"; exit 1 ;;
-            esac
-          done
+          # The LIVE suite needs the API token, so it has skips of its own: an
+          # ordinary push, and a pull request opened by dependabot or coming
+          # from a fork, which cannot read the token. Nothing else is accepted
+          # beyond the gate's own skip, and a FAILURE always fails.
+          case "$R5" in
+            success) ;;
+            skipped)
+              if [ "$LIVE_APPLIES" = "true" ]; then
+                echo "The live suite applies to this run and was skipped."
+                exit 1
+              fi
+              ;;
+            *) echo "The live suite reported: $R5"; exit 1 ;;
+          esac
           echo "Every job passed, or skipped for a reason this gate accepts."
