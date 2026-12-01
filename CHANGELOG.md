@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `options.PricingModel` (new string type) with `options.ModelBSM`, `options.ModelBJS`, `options.ModelCRR`, `options.ModelBAW` and `options.ModelDefault`: the pricing model of the implied volatility and the greeks on a historical chain or quote (Black-Scholes-Merton, Bjerksund-Stensland, Cox-Ross-Rubinstein, Barone-Adesi-Whaley, and the default models, the same as no model). Paid plans only: the API answers HTTP 402 on a free or trial plan or without a token, and HTTP 400 on a current request or an unknown name (API release 3.0.0).
 - `options.WithModel` for `Chain` and `options.WithOptionQuoteModel` for `Quote`, `QuoteHistory`, `Quotes` and `QuotesBySymbol`, and their CSV forms: send a `PricingModel` as the API's `model` parameter (API release 3.0.0).
 - `options.InDTEs(days ...int)`, `options.DTERange(lo, hi int)`, `options.MinDTE(days int)`, and `options.MaxDTE(days int)`: new `options.ExpiryFilter` constructors for the dte parameter's new string-syntax forms — a comma-separated list (`dte=7,30,60`), a range that includes both ends (`dte=30-45`), and at-least / at-most bounds that include the given value (`dte=>=60`, `dte=<=60`) (API release 2.0.0). `options.InDTE(days int)` remains unchanged.
+- `stocks.WithQuotesFiftyTwoWeek` requests 52-week high/low data on `Stocks.Quotes`, filling `FiftyTwoWeekHigh` and `FiftyTwoWeekLow` on every returned quote in one request. A symbol whose range the API cannot derive keeps zero values. `Stocks.Quote` keeps `WithFiftyTwoWeek`
+
+### Changed
+- `Stocks.Quote` and `Stocks.Quotes`, and their CSV form, now request `/v1/stocks/quotes/?symbols=` instead of the deprecated `/v1/stocks/bulkquotes/`. Both paths return the same fields and accept the same parameters, so responses are unchanged. No existing signature, type or option changed
+- The godoc of `Stocks.Quote` and `Stocks.Quotes` links to the stocks/quotes API documentation
+- The `portfolio-monitor`, `watchlist-alerter` and `multi-asset-dashboard` examples fetch 52-week data for the whole watchlist with one `Stocks.Quotes` call
 
 ## [2.0.0] - 2026-09-02
 
