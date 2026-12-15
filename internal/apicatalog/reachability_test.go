@@ -120,6 +120,9 @@ func TestCatalogReachability(t *testing.T) {
 	_, _, _ = client.Stocks.Candles(ctx, "AAPL", stocks.WithResolution(stocks.ResolutionDaily),
 		stocks.WithCandleWindow(stocks.OnDate(d)), stocks.WithCandleExtended(true),
 		stocks.WithCandleAdjustSplits(true), stocks.WithCandleAdjustDividends(false))
+	_, _, _ = client.Stocks.Candles(ctx, "AAPL", stocks.WithResolution(stocks.Resolution5Min),
+		stocks.WithCandleWindow(stocks.OnDate(d)), stocks.WithCandlePremarket(true),
+		stocks.WithCandleRegular(false), stocks.WithCandlePostmarket(true), stocks.WithCandleOvernight(true))
 	_, _, _ = client.Stocks.Candles(ctx, "AAPL", stocks.WithResolution(stocks.ResolutionDaily), stocks.WithCandleWindow(stocks.Between(a, b)))
 	_, _, _ = client.Stocks.Candles(ctx, "AAPL", stocks.WithCandleWindow(stocks.LastN(5)))
 	_, _, _ = client.Stocks.BulkCandles(ctx, []string{"AAPL"}, stocks.WithBulkDate(d), stocks.WithAdjustSplits(true), stocks.WithAdjustDividends(false), stocks.WithSnapshot(true))

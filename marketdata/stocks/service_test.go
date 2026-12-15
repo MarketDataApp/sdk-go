@@ -16,6 +16,7 @@ import (
 	internalhttp "github.com/MarketDataApp/sdk-go/v2/internal/http"
 	"github.com/MarketDataApp/sdk-go/v2/internal/ratelimit"
 	"github.com/MarketDataApp/sdk-go/v2/internal/retry"
+	"github.com/MarketDataApp/sdk-go/v2/internal/sdkerrors"
 	"github.com/MarketDataApp/sdk-go/v2/internal/timezone"
 	"github.com/MarketDataApp/sdk-go/v2/marketdata/stocks"
 )
@@ -2710,5 +2711,255 @@ func TestGetBulkCandles(t *testing.T) {
 	}
 	if candles[0].Symbol != "AAPL" || candles[1].Symbol != "MSFT" {
 		t.Errorf("symbols = %q/%q, want AAPL/MSFT", candles[0].Symbol, candles[1].Symbol)
+	}
+}
+
+// TestCandles_SessionOptions is table-driven over the four new session
+// options and both boolean values of each: one wire assertion per {option,
+// key, value}, collapsing what used to be eight near-identical test
+// functions (TestCandles_WithPremarket through TestCandles_WithOvernightFalse).
+func TestCandles_SessionOptions(t *testing.T) {
+	cases := []struct {
+		name string
+		opt  stocks.CandleOption
+		key  string
+		want string
+	}{
+		{"PremarketTrue", stocks.WithCandlePremarket(true), "premarket", "true"},
+		{"PremarketFalse", stocks.WithCandlePremarket(false), "premarket", "false"},
+		{"RegularTrue", stocks.WithCandleRegular(true), "regular", "true"},
+		{"RegularFalse", stocks.WithCandleRegular(false), "regular", "false"},
+		{"PostmarketTrue", stocks.WithCandlePostmarket(true), "postmarket", "true"},
+		{"PostmarketFalse", stocks.WithCandlePostmarket(false), "postmarket", "false"},
+		{"OvernightTrue", stocks.WithCandleOvernight(true), "overnight", "true"},
+		{"OvernightFalse", stocks.WithCandleOvernight(false), "overnight", "false"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotQuery url.Values
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotQuery = r.URL.Query()
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"s":"ok","t":[1704067200],"o":[150.0],"h":[155.0],"l":[149.0],"c":[154.0],"v":[1000000]}`))
+			}))
+			defer server.Close()
+
+			svc := newTestService(server.URL)
+			if _, _, err := svc.Candles(context.Background(), "AAPL",
+				stocks.WithResolution(stocks.Resolution5Min),
+				tc.opt,
+			); err != nil {
+				t.Fatalf("Candles() error = %v", err)
+			}
+			if got := gotQuery.Get(tc.key); got != tc.want {
+				t.Errorf("%s = %q, want %q", tc.key, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestCandles_WithoutSessionOptionsSendsNothing is the regression case: a
+// call that uses none of the four new session options must not put
+// premarket, regular, postmarket, or overnight on the wire at all, leaving
+// every pre-existing Candles() call unchanged.
+func TestCandles_WithoutSessionOptionsSendsNothing(t *testing.T) {
+	var gotQuery url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"s":"ok","t":[1704067200],"o":[150.0],"h":[155.0],"l":[149.0],"c":[154.0],"v":[1000000]}`))
+	}))
+	defer server.Close()
+
+	svc := newTestService(server.URL)
+	if _, _, err := svc.Candles(context.Background(), "AAPL", stocks.WithResolution(stocks.Resolution5Min)); err != nil {
+		t.Fatalf("Candles() error = %v", err)
+	}
+	for _, key := range []string{"premarket", "regular", "postmarket", "overnight"} {
+		if gotQuery.Has(key) {
+			t.Errorf("%s = %q, want the parameter absent", key, gotQuery.Get(key))
+		}
+	}
+}
+
+// TestCandles_WithAllSessionOptions exercises all four new session
+// parameters together on the wire in a single request, alongside the
+// pre-existing extended option, mirroring
+// TestCandles_WithExtendedAndAdjustSplits.
+func TestCandles_WithAllSessionOptions(t *testing.T) {
+	var gotQuery url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"s":"ok","t":[1704067200],"o":[150.0],"h":[155.0],"l":[149.0],"c":[154.0],"v":[1000000]}`))
+	}))
+	defer server.Close()
+
+	svc := newTestService(server.URL)
+	if _, _, err := svc.Candles(context.Background(), "AAPL",
+		stocks.WithResolution(stocks.Resolution5Min),
+		stocks.WithCandlePremarket(true),
+		stocks.WithCandleRegular(false),
+		stocks.WithCandlePostmarket(true),
+		stocks.WithCandleOvernight(true),
+	); err != nil {
+		t.Fatalf("Candles() error = %v", err)
+	}
+	want := map[string]string{
+		"premarket":  "true",
+		"regular":    "false",
+		"postmarket": "true",
+		"overnight":  "true",
+	}
+	for key, val := range want {
+		if got := gotQuery.Get(key); got != val {
+			t.Errorf("%s = %q, want %q", key, got, val)
+		}
+	}
+}
+
+// TestCandles_SplitChunksCarryNewSessionOptions is
+// TestCandles_SplitChunksCarryEveryOption's counterpart for the four new
+// session parameters: a chunked (range-split) request must carry them on
+// every chunk, not only an unsplit request.
+func TestCandles_SplitChunksCarryNewSessionOptions(t *testing.T) {
+	var mu sync.Mutex
+	var chunks []url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		chunks = append(chunks, r.URL.Query())
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"s": "ok", "t": []int64{1}, "o": []float64{1}, "h": []float64{1},
+			"l": []float64{1}, "c": []float64{1}, "v": []int64{1},
+		})
+	}))
+	defer server.Close()
+
+	svc := newTestService(server.URL)
+
+	from := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC)
+	if _, _, err := svc.Candles(context.Background(), "RY",
+		stocks.WithResolution(stocks.Resolution1Hour),
+		stocks.WithCandleWindow(stocks.Between(from, to)),
+		stocks.WithCandlePremarket(true),
+		stocks.WithCandleRegular(false),
+		stocks.WithCandlePostmarket(true),
+		stocks.WithCandleOvernight(true),
+	); err != nil {
+		t.Fatalf("Candles() error = %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(chunks) < 2 {
+		t.Fatalf("got %d requests, want a split into several chunks", len(chunks))
+	}
+	want := map[string]string{
+		"premarket":  "true",
+		"regular":    "false",
+		"postmarket": "true",
+		"overnight":  "true",
+	}
+	for i, got := range chunks {
+		for key, val := range want {
+			if got.Get(key) != val {
+				t.Errorf("chunk %d: %s = %q, want %q", i, key, got.Get(key), val)
+			}
+		}
+	}
+}
+
+// sessionOptionCases is every form validateSessionOptions must gate on: one
+// case per {option, nil-gate field}, shared by the two validation tests
+// below so each of the four options is exercised against both rejected
+// combinations, not just one standing in for the rest.
+var sessionOptionCases = []struct {
+	name string
+	opt  stocks.CandleOption
+}{
+	{"Premarket", stocks.WithCandlePremarket(true)},
+	{"Regular", stocks.WithCandleRegular(false)},
+	{"Postmarket", stocks.WithCandlePostmarket(true)},
+	{"Overnight", stocks.WithCandleOvernight(true)},
+}
+
+// TestCandles_SessionWithExtendedTrue_ValidationError pins that combining any
+// of the four new session options with extended=true is rejected before any
+// network call, matching the API's own HTTP 400 for the combination: the SDK
+// never knowingly sends a request the API is documented to reject. Each of
+// the four options is its own subtest, so a typo in validateSessionOptions's
+// four-way nil gate that drops one of them cannot hide behind the others.
+func TestCandles_SessionWithExtendedTrue_ValidationError(t *testing.T) {
+	for _, tc := range sessionOptionCases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := newTestService("http://unused")
+
+			_, _, err := svc.Candles(context.Background(), "AAPL",
+				stocks.WithResolution(stocks.Resolution5Min),
+				stocks.WithCandleExtended(true),
+				tc.opt,
+			)
+			var ve *sdkerrors.ValidationError
+			if !errors.As(err, &ve) {
+				t.Fatalf("Candles() error = %v (%T), want *sdkerrors.ValidationError", err, err)
+			}
+			if ve.Field != "extended" {
+				t.Errorf("ValidationError.Field = %q, want %q", ve.Field, "extended")
+			}
+		})
+	}
+}
+
+// TestCandles_SessionWithNonIntradayResolution_ValidationError pins that any
+// of the four new session options used with a non-intraday resolution is
+// rejected before any network call, matching the API's own HTTP 400 for
+// daily, weekly, monthly, and yearly resolutions. Each of the four options is
+// its own subtest, for the same reason as the extended=true test above.
+func TestCandles_SessionWithNonIntradayResolution_ValidationError(t *testing.T) {
+	for _, tc := range sessionOptionCases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := newTestService("http://unused")
+
+			_, _, err := svc.Candles(context.Background(), "AAPL",
+				stocks.WithResolution(stocks.ResolutionDaily),
+				tc.opt,
+			)
+			var ve *sdkerrors.ValidationError
+			if !errors.As(err, &ve) {
+				t.Fatalf("Candles() error = %v (%T), want *sdkerrors.ValidationError", err, err)
+			}
+			if ve.Field != "resolution" {
+				t.Errorf("ValidationError.Field = %q, want %q", ve.Field, "resolution")
+			}
+		})
+	}
+}
+
+// TestCandles_SessionWithExtendedFalse_NoValidationError pins that an
+// explicit extended=false alongside a session option is not treated as the
+// conflicting combination: only extended=true is rejected.
+func TestCandles_SessionWithExtendedFalse_NoValidationError(t *testing.T) {
+	var gotQuery url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"s":"ok","t":[1704067200],"o":[150.0],"h":[155.0],"l":[149.0],"c":[154.0],"v":[1000000]}`))
+	}))
+	defer server.Close()
+
+	svc := newTestService(server.URL)
+	if _, _, err := svc.Candles(context.Background(), "AAPL",
+		stocks.WithResolution(stocks.Resolution5Min),
+		stocks.WithCandleExtended(false),
+		stocks.WithCandlePremarket(true),
+	); err != nil {
+		t.Fatalf("Candles() error = %v", err)
+	}
+	if got := gotQuery.Get("premarket"); got != "true" {
+		t.Errorf("premarket = %q, want true", got)
 	}
 }

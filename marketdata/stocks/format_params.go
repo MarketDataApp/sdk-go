@@ -143,6 +143,9 @@ func candlesPath(symbol string, opts []CandleOption) (string, []url.Values, erro
 	if err := options.window.Validate(); err != nil {
 		return "", nil, err
 	}
+	if err := validateSessionOptions(options); err != nil {
+		return "", nil, err
+	}
 
 	path := candlesEndpoint(symbol, options.resolution)
 
@@ -172,6 +175,32 @@ func isIntraday(r Resolution) bool {
 	return false
 }
 
+// validateSessionOptions rejects, before any network call, the two
+// combinations the API itself rejects with HTTP 400 for premarket, regular,
+// postmarket, and overnight: any of them combined with extended=true, or
+// any of them used with a non-intraday resolution. It only looks at the
+// fields WithCandlePremarket, WithCandleRegular, WithCandlePostmarket, and
+// WithCandleOvernight set, so a call that uses none of those four options
+// is validated exactly as it was before their addition.
+func validateSessionOptions(o *candleOptions) error {
+	if o.premarket == nil && o.regular == nil && o.postmarket == nil && o.overnight == nil {
+		return nil
+	}
+	if o.extended != nil && *o.extended {
+		return &sdkerrors.ValidationError{
+			Field:   "extended",
+			Message: "premarket, regular, postmarket, and overnight cannot be combined with extended=true",
+		}
+	}
+	if !isIntraday(o.resolution) {
+		return &sdkerrors.ValidationError{
+			Field:   "resolution",
+			Message: "premarket, regular, postmarket, and overnight are only accepted for intraday resolutions",
+		}
+	}
+	return nil
+}
+
 // candlesEndpoint builds the candles path. The resolution is a path segment
 // and nothing else: it used to also travel as a query parameter, which the
 // API ignores entirely — verified live, a request to /candles/D/ with
@@ -191,6 +220,18 @@ func candleParams(options *candleOptions, window params.Window) url.Values {
 	}
 	if options.adjustDividends != nil {
 		p.Set("adjustdividends", boolParam(*options.adjustDividends))
+	}
+	if options.premarket != nil {
+		p.Set("premarket", boolParam(*options.premarket))
+	}
+	if options.regular != nil {
+		p.Set("regular", boolParam(*options.regular))
+	}
+	if options.postmarket != nil {
+		p.Set("postmarket", boolParam(*options.postmarket))
+	}
+	if options.overnight != nil {
+		p.Set("overnight", boolParam(*options.overnight))
 	}
 	return p
 }

@@ -124,10 +124,17 @@ func TestCandleParams_AllOptionsSet(t *testing.T) {
 	WithCandleExtended(true).apply(options)
 	WithCandleAdjustSplits(false).apply(options)
 	WithCandleAdjustDividends(true).apply(options)
+	WithCandlePremarket(true).apply(options)
+	WithCandleRegular(false).apply(options)
+	WithCandlePostmarket(true).apply(options)
+	WithCandleOvernight(true).apply(options)
 
 	p := candleParams(options, options.window)
 	if p.Get("extended") != "true" || p.Get("adjustsplits") != "false" || p.Get("adjustdividends") != "true" {
 		t.Errorf("params = %v, want extended=true&adjustsplits=false&adjustdividends=true", p)
+	}
+	if p.Get("premarket") != "true" || p.Get("regular") != "false" || p.Get("postmarket") != "true" || p.Get("overnight") != "true" {
+		t.Errorf("params = %v, want premarket=true&regular=false&postmarket=true&overnight=true", p)
 	}
 	// The resolution rides in the path, never the query: the API ignores the
 	// query parameter (verified live).

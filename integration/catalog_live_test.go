@@ -102,6 +102,32 @@ func TestCatalog_ParamsAcceptedLive(t *testing.T) {
 			_, r, e := client.Stocks.Candles(ctx, TestStockSymbol, stocks.WithCandleAdjustDividends(false), stocks.WithCandleWindow(stocks.OnDate(liveHistDay)))
 			return r, e
 		},
+		"stocks/candles|premarket": func() (*marketdata.Response, error) {
+			_, r, e := client.Stocks.Candles(ctx, TestStockSymbol, stocks.WithResolution(stocks.Resolution5Min),
+				stocks.WithCandleWindow(stocks.OnDate(liveHistDay)), stocks.WithCandlePremarket(true))
+			return r, e
+		},
+		"stocks/candles|regular": func() (*marketdata.Response, error) {
+			// Paired with postmarket=true rather than sent alone: regular=false
+			// with no other session enabled selects zero sessions, a
+			// combination this probe isn't set up to classify (empty result vs.
+			// 400), so it is avoided here the same way the dedicated
+			// TestStocks_Candles_Postmarket/_Premarket/_Overnight tests pair
+			// regular=false with another enabled session.
+			_, r, e := client.Stocks.Candles(ctx, TestStockSymbol, stocks.WithResolution(stocks.Resolution5Min),
+				stocks.WithCandleWindow(stocks.OnDate(liveHistDay)), stocks.WithCandleRegular(false), stocks.WithCandlePostmarket(true))
+			return r, e
+		},
+		"stocks/candles|postmarket": func() (*marketdata.Response, error) {
+			_, r, e := client.Stocks.Candles(ctx, TestStockSymbol, stocks.WithResolution(stocks.Resolution5Min),
+				stocks.WithCandleWindow(stocks.OnDate(liveHistDay)), stocks.WithCandlePostmarket(true))
+			return r, e
+		},
+		"stocks/candles|overnight": func() (*marketdata.Response, error) {
+			_, r, e := client.Stocks.Candles(ctx, TestStockSymbol, stocks.WithResolution(stocks.Resolution5Min),
+				stocks.WithCandleWindow(stocks.OnDate(liveHistDay)), stocks.WithCandleOvernight(true))
+			return r, e
+		},
 		// ---- stocks/bulkcandles ----
 		"stocks/bulkcandles|symbols": func() (*marketdata.Response, error) {
 			_, r, e := client.Stocks.BulkCandles(ctx, []string{TestStockSymbol, TestStockSymbol2})

@@ -105,7 +105,12 @@ both, so `WithDate` and `WithHistoryWindow` are method-exclusive at compile time
 ## Consequences
 
 - Illegal parameter combinations cannot be written; the compiler is the
-  enforcement. No silent precedence, no malformed request ever sent.
+  enforcement. No silent precedence, no malformed request ever sent. One
+  exception, added after this ADR: the stocks candles session parameters
+  (`premarket`/`regular`/`postmarket`/`overnight`) versus `extended` cannot be
+  made compile-time exclusive without breaking the already-shipped
+  `WithCandleExtended`, so that one combination is validated at runtime
+  instead — see the "Exception" under Residual 1 in `docs/RESIDUALS.md`.
 - The date window also reached a previously-**unreachable** parameter: stocks and
   funds candles now expose the API's single-day `date=` via `OnDate`.
 - Breaking change to the public surface (v2 is unreleased, so this is free).

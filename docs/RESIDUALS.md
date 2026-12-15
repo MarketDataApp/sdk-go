@@ -5,13 +5,15 @@ compile). This document lists, per the house rules, every case that is *not* a
 compile-time guarantee, with its justification. Read it as the exhaustive answer
 to "what did you have to fall back to runtime for?"
 
-## Headline result: zero exclusivity residuals
+## Headline result: zero exclusivity residuals, with one exception
 
 Every mutually-exclusive parameter group in the API is now compile-time
 exclusive — there is no illegal *combination of different parameters* that can be
-written and rejected only at runtime. Each group collapsed into a single
-sealed-union value carried by one option (or, for markets, into two distinct
-method-scoped option types):
+written and rejected only at runtime — with one exception, recorded at the end
+of Residual 1 below: the stocks candles session parameters
+(`premarket`/`regular`/`postmarket`/`overnight`) versus `extended`. Each of the
+other groups collapsed into a single sealed-union value carried by one option
+(or, for markets, into two distinct method-scoped option types):
 
 | Exclusivity group | Mechanism (unrepresentable in combination) |
 |---|---|
@@ -49,7 +51,30 @@ incompatible-parameter combinations; they are invalid values for one parameter.
 Justification: types cannot express numeric ranges; pre-network validation is the
 correct place (never send a knowingly-malformed request), and each rule has a test
 proving it rejects before any network call. This is the documented exception the
-house rules permit, applied only to values, never to combinations.
+house rules permit, applied only to values, never to combinations — except the
+one below.
+
+### Exception — stocks candles session parameters vs `extended`
+
+`premarket`, `regular`, `postmarket`, and `overnight` (added by API release
+5.0.0) are each independent `*bool` options
+(`WithCandlePremarket`/`WithCandleRegular`/`WithCandlePostmarket`/
+`WithCandleOvernight`), not a sealed union, and the API rejects any of them
+combined with `extended=true`, or used with a non-intraday resolution, with
+HTTP 400. This genuinely is a combination of two different parameters, not a
+single parameter's value range, so it does not fit this residual's own
+"never to combinations" rule above — it is listed here because it cannot be
+made compile-time exclusive by the usual mechanism: `WithCandleExtended`
+already shipped as an independent option with its own signature and
+behavior, so folding it into a new sealed union together with the four new
+options would change `WithCandleExtended`'s type and break every existing
+caller. `stocks.candleOptions.premarket/regular/postmarket/overnight` and
+`extended` are therefore validated together, before any network call, in
+`validateSessionOptions` (`marketdata/stocks/format_params.go`), gated on at
+least one of the four new options being set — so a call that was legal
+before their addition is validated exactly as it was before. `isIntraday`
+supplies the resolution half of the check, reusing the function the
+year-chunk splitter already uses.
 
 ## Residual 2 — same union option passed twice is last-wins
 

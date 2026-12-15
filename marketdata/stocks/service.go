@@ -143,7 +143,12 @@ func (s *Service) Quotes(ctx context.Context, symbols []string, opts ...QuotesOp
 // range), [OnDate] (a single day), or [LastN]/[LastNUntil] (a fixed number
 // of the most recent candles instead of a range). [WithCandleExtended]
 // controls extended-hours data and [WithCandleAdjustSplits] controls
-// adjustment for stock splits. Window dates are sent to the API as calendar
+// adjustment for stock splits. For intraday resolutions, [WithCandlePremarket],
+// [WithCandleRegular], [WithCandlePostmarket], and [WithCandleOvernight] select
+// which trading sessions the candles come from; combining any of them with
+// [WithCandleExtended] set to true, or using any of them with a non-intraday
+// resolution, is rejected with a validation error before any request is made
+// (see [WithCandlePremarket]). Window dates are sent to the API as calendar
 // dates, so any time-of-day component is ignored.
 //
 // For intraday resolutions ([Resolution1Min] through [Resolution4Hour]),
