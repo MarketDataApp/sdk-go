@@ -108,8 +108,14 @@ func TestCatalog_ParamsAcceptedLive(t *testing.T) {
 			return r, e
 		},
 		"stocks/candles|regular": func() (*marketdata.Response, error) {
+			// Paired with postmarket=true rather than sent alone: regular=false
+			// with no other session enabled selects zero sessions, a
+			// combination this probe isn't set up to classify (empty result vs.
+			// 400), so it is avoided here the same way the dedicated
+			// TestStocks_Candles_Postmarket/_Premarket/_Overnight tests pair
+			// regular=false with another enabled session.
 			_, r, e := client.Stocks.Candles(ctx, TestStockSymbol, stocks.WithResolution(stocks.Resolution5Min),
-				stocks.WithCandleWindow(stocks.OnDate(liveHistDay)), stocks.WithCandleRegular(false))
+				stocks.WithCandleWindow(stocks.OnDate(liveHistDay)), stocks.WithCandleRegular(false), stocks.WithCandlePostmarket(true))
 			return r, e
 		},
 		"stocks/candles|postmarket": func() (*marketdata.Response, error) {
