@@ -30,6 +30,10 @@ Fetch historical candles for one symbol. The resolution defaults to daily; the d
   - `stocks.WithCandleExtended(extended bool)` — include extended-hours data. When omitted, the parameter is not sent and the API default applies. Only meaningful for intraday resolutions.
   - `stocks.WithCandleAdjustSplits(adjust bool)` — adjust for stock splits. When omitted, the parameter is not sent and the API default applies.
   - `stocks.WithCandleAdjustDividends(adjust bool)` — adjust for dividends. The API adjusts for dividends by default; pass `false` for raw, unadjusted prices. When omitted, the parameter is not sent.
+  - `stocks.WithCandlePremarket(premarket bool)` — include the pre-market session (04:00 to 09:30 ET) in intraday candles. Defaults to `false` when omitted. See [Session parameters](#session-parameters) below for the validation shared by all four session options.
+  - `stocks.WithCandleRegular(regular bool)` — include the regular session (09:30 to 16:00 ET, or to the early close) in intraday candles. Pass `false` to return only the other sessions selected with `WithCandlePremarket`, `WithCandlePostmarket`, or `WithCandleOvernight`. Defaults to `true` when omitted. See [Session parameters](#session-parameters).
+  - `stocks.WithCandlePostmarket(postmarket bool)` — include the post-market session (16:00 to 20:00 ET, or from the early close to 17:00 ET) in intraday candles. Defaults to `false` when omitted. See [Session parameters](#session-parameters).
+  - `stocks.WithCandleOvernight(overnight bool)` — include the overnight session (21:00 to 04:00 ET) in intraday candles. When the overnight session is selected (this option set to `true`, or `WithCandleExtended(true)`), the candles of a trading date start at 21:00 ET on the calendar day before it (Sunday for Monday), so a date-only `WithCandleWindow` bound on that trading date includes the Sunday 21:00 candles. Defaults to `false` when omitted. See [Session parameters](#session-parameters).
 
 ### Returns
 
@@ -43,6 +47,15 @@ Fetch historical candles for one symbol. The resolution defaults to daily; the d
 - For intraday resolutions (`Resolution1Min` through `Resolution4Hour`), when both `from` and `to` are set and the range spans more than one year, `Candles` automatically splits the range into year-sized chunks, fetches them concurrently, and merges the results in chronological order. In that case the returned `*response.Response` reflects only one of the underlying requests.
 - The date range is a single `DateWindow` value, so the API's mutually-exclusive date parameters (`date`, `from`/`to`, `countback`) can never be combined by mistake.
 - If the API responds with 404 because no data is available, `Candles` returns a `nil` slice, a `nil` error, and a non-nil `*response.Response` whose `NoData` field is `true`.
+
+### Session parameters
+
+`WithCandlePremarket`, `WithCandleRegular`, `WithCandlePostmarket`, and `WithCandleOvernight` select which intraday trading sessions the candles come from. `Candles` validates them before making any request, returning a validation error (without sending anything) when:
+
+- any of the four is used with a non-intraday resolution (daily, weekly, monthly, or yearly), or
+- any of the four is combined with `WithCandleExtended(true)`.
+
+These are the same two combinations the API itself rejects with HTTP 400; the SDK rejects them client-side instead of sending a request the API is documented to refuse. A call that uses none of the four session options is unaffected by this check.
 
 ### Get (simple)
 
@@ -172,6 +185,48 @@ func main() {
 	for _, c := range candles[:3] {
 		fmt.Println(c) // Candle implements Stringer
 	}
+}
+```
+
+### With a single intraday session
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/MarketDataApp/sdk-go/v2/marketdata"
+	"github.com/MarketDataApp/sdk-go/v2/marketdata/stocks"
+)
+
+func main() {
+	client, err := marketdata.NewClient(marketdata.WithToken("YOUR_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer client.Close()
+
+	ctx := context.Background()
+
+	day := time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)
+
+	// Only the pre-market session for a single day: regular is turned off so
+	// the result holds premarket candles alone.
+	candles, _, err := client.Stocks.Candles(ctx, "AAPL",
+		stocks.WithResolution(stocks.Resolution5Min),
+		stocks.WithCandleWindow(stocks.OnDate(day)),
+		stocks.WithCandlePremarket(true),
+		stocks.WithCandleRegular(false),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Printf("Found %d premarket candles\n", len(candles))
 }
 ```
 

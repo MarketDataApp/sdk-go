@@ -112,6 +112,12 @@ var catalogOnly = map[string]map[string]string{
 		"52week": "honored on the single-symbol form only (verified live)",
 		"candle": "adds session OHLC on both forms (verified live 2026-08-11)",
 	},
+	"stocks/candles": {
+		"premarket":  "added by API release 5.0.0 (commit e022661); the checked-in OpenAPI fixture (fetched 2026-11-30) predates the release and will pick it up on the next regeneration via integration/openapi_drift_test.go",
+		"regular":    "see premarket",
+		"postmarket": "see premarket",
+		"overnight":  "see premarket",
+	},
 	"stocks/prices": {
 		"extended": "read by stock_price_handlers.py; undeclared in the schema",
 	},

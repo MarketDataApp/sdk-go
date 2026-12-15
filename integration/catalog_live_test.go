@@ -102,6 +102,26 @@ func TestCatalog_ParamsAcceptedLive(t *testing.T) {
 			_, r, e := client.Stocks.Candles(ctx, TestStockSymbol, stocks.WithCandleAdjustDividends(false), stocks.WithCandleWindow(stocks.OnDate(liveHistDay)))
 			return r, e
 		},
+		"stocks/candles|premarket": func() (*marketdata.Response, error) {
+			_, r, e := client.Stocks.Candles(ctx, TestStockSymbol, stocks.WithResolution(stocks.Resolution5Min),
+				stocks.WithCandleWindow(stocks.OnDate(liveHistDay)), stocks.WithCandlePremarket(true))
+			return r, e
+		},
+		"stocks/candles|regular": func() (*marketdata.Response, error) {
+			_, r, e := client.Stocks.Candles(ctx, TestStockSymbol, stocks.WithResolution(stocks.Resolution5Min),
+				stocks.WithCandleWindow(stocks.OnDate(liveHistDay)), stocks.WithCandleRegular(false))
+			return r, e
+		},
+		"stocks/candles|postmarket": func() (*marketdata.Response, error) {
+			_, r, e := client.Stocks.Candles(ctx, TestStockSymbol, stocks.WithResolution(stocks.Resolution5Min),
+				stocks.WithCandleWindow(stocks.OnDate(liveHistDay)), stocks.WithCandlePostmarket(true))
+			return r, e
+		},
+		"stocks/candles|overnight": func() (*marketdata.Response, error) {
+			_, r, e := client.Stocks.Candles(ctx, TestStockSymbol, stocks.WithResolution(stocks.Resolution5Min),
+				stocks.WithCandleWindow(stocks.OnDate(liveHistDay)), stocks.WithCandleOvernight(true))
+			return r, e
+		},
 		// ---- stocks/bulkcandles ----
 		"stocks/bulkcandles|symbols": func() (*marketdata.Response, error) {
 			_, r, e := client.Stocks.BulkCandles(ctx, []string{TestStockSymbol, TestStockSymbol2})

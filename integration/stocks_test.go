@@ -10,6 +10,14 @@ import (
 	"github.com/MarketDataApp/sdk-go/v2/marketdata/stocks"
 )
 
+// sessionMinutes converts a Candle's Eastern time-of-day to minutes since
+// midnight, for comparing against the session boundaries the API documents
+// (premarket 04:00-09:30, regular 09:30-16:00, postmarket 16:00-20:00,
+// overnight 21:00-04:00 ET).
+func sessionMinutes(tm time.Time) int {
+	return tm.Hour()*60 + tm.Minute()
+}
+
 func TestStocks_Quote(t *testing.T) {
 	client := setupClient(t)
 	ctx := testContext(t)
@@ -375,5 +383,163 @@ func TestStocks_BulkCandles_WithDate(t *testing.T) {
 			t.Errorf("Candle for %s at %v outside expected date %v",
 				c.Symbol, c.Time, date)
 		}
+	}
+}
+
+// TestStocks_Candles_Premarket isolates the premarket session (premarket=true,
+// regular=false) and asserts every candle falls inside the documented
+// 04:00-09:30 ET window. The unfiltered default (regular hours only, 09:30-
+// 16:00) would fail this bound on every row, since regular-session candles
+// never start before 09:30 — so this proves the API actually honors
+// premarket/regular rather than silently ignoring them.
+func TestStocks_Candles_Premarket(t *testing.T) {
+	client := setupClient(t)
+	ctx := testContext(t)
+
+	const premarketStart, premarketEnd = 4 * 60, 9*60 + 30 // 04:00, 09:30 ET
+
+	candles, _, err := client.Stocks.Candles(ctx, TestStockSymbol,
+		stocks.WithResolution(stocks.Resolution5Min),
+		stocks.WithCandleWindow(stocks.OnDate(liveHistDay)),
+		stocks.WithCandlePremarket(true),
+		stocks.WithCandleRegular(false),
+	)
+	assertNoError(t, err, "Candles with premarket=true, regular=false")
+	assertNotEmpty(t, candles, "premarket candles should not be empty")
+
+	for i, c := range candles {
+		m := sessionMinutes(c.Time)
+		// Both edges are asserted with the lenient (inclusive) comparison:
+		// whether the server treats the 09:30 boundary as the last premarket
+		// minute or the first regular minute is not something this test can
+		// observe, so a candle exactly at the boundary must not fail it.
+		if m < premarketStart || m > premarketEnd {
+			t.Errorf("candle %d: time %v (minute %d) outside the premarket window [%d, %d)",
+				i, c.Time, m, premarketStart, premarketEnd)
+		}
+	}
+}
+
+// TestStocks_Candles_Postmarket isolates the postmarket session
+// (postmarket=true, regular=false) and asserts every candle falls inside the
+// documented 16:00-20:00 ET window. liveHistDay is a regular Monday with no
+// early close, so the full postmarket window applies. The unfiltered default
+// (regular hours, ending at 16:00) would fail this bound on every row, since
+// regular-session candles never start at or after 16:00.
+func TestStocks_Candles_Postmarket(t *testing.T) {
+	client := setupClient(t)
+	ctx := testContext(t)
+
+	const postmarketStart, postmarketEnd = 16 * 60, 20 * 60 // 16:00, 20:00 ET
+
+	candles, _, err := client.Stocks.Candles(ctx, TestStockSymbol,
+		stocks.WithResolution(stocks.Resolution5Min),
+		stocks.WithCandleWindow(stocks.OnDate(liveHistDay)),
+		stocks.WithCandlePostmarket(true),
+		stocks.WithCandleRegular(false),
+	)
+	assertNoError(t, err, "Candles with postmarket=true, regular=false")
+	assertNotEmpty(t, candles, "postmarket candles should not be empty")
+
+	for i, c := range candles {
+		m := sessionMinutes(c.Time)
+		// Lenient (inclusive) on both edges, for the same boundary-tie
+		// reason as the premarket test above.
+		if m < postmarketStart || m > postmarketEnd {
+			t.Errorf("candle %d: time %v (minute %d) outside the postmarket window [%d, %d)",
+				i, c.Time, m, postmarketStart, postmarketEnd)
+		}
+	}
+}
+
+// TestStocks_Candles_Overnight isolates the overnight session
+// (overnight=true, regular=false) and asserts every candle falls inside the
+// documented 21:00-04:00 ET window, which wraps midnight (so a candle is
+// checked against hour-of-day alone, independent of which calendar date it
+// lands on). The unfiltered default (regular hours, 09:30-16:00) would fail
+// this bound on every row.
+//
+// It also asserts the documented trading-date behaviour: with the overnight
+// session selected, a date-only window on liveHistDay (Monday 2024-06-03)
+// includes the previous calendar day's 21:00 ET candles, so at least one
+// candle's Eastern calendar date must be 2024-06-02 (Sunday). The unfiltered
+// regular-session answer has every candle dated liveHistDay itself (09:30 to
+// 16:00 ET that same Monday) and so cannot satisfy this.
+func TestStocks_Candles_Overnight(t *testing.T) {
+	client := setupClient(t)
+	ctx := testContext(t)
+
+	const overnightStart, overnightEnd = 21 * 60, 4 * 60 // 21:00 ET .. 04:00 ET (wraps midnight)
+	priorDay := truncDay(liveHistDay.AddDate(0, 0, -1))
+
+	candles, _, err := client.Stocks.Candles(ctx, TestStockSymbol,
+		stocks.WithResolution(stocks.Resolution5Min),
+		stocks.WithCandleWindow(stocks.OnDate(liveHistDay)),
+		stocks.WithCandleOvernight(true),
+		stocks.WithCandleRegular(false),
+	)
+	assertNoError(t, err, "Candles with overnight=true, regular=false")
+	assertNotEmpty(t, candles, "overnight candles should not be empty")
+
+	var haveCandleOnPriorDay bool
+	for i, c := range candles {
+		m := sessionMinutes(c.Time)
+		// Lenient (inclusive) on both edges, for the same boundary-tie
+		// reason as the premarket test above.
+		if m < overnightStart && m > overnightEnd {
+			t.Errorf("candle %d: time %v (minute %d) outside the overnight window [%d, 1440) U [0, %d)",
+				i, c.Time, m, overnightStart, overnightEnd)
+		}
+		if truncDay(c.Time).Equal(priorDay) {
+			haveCandleOnPriorDay = true
+		}
+	}
+	if !haveCandleOnPriorDay {
+		t.Errorf("expected at least one candle dated %v (the day before %v), showing the trading date's overnight candles start at 21:00 ET the prior calendar day",
+			priorDay, truncDay(liveHistDay))
+	}
+}
+
+// TestStocks_Candles_RegularWithPostmarket covers the explicit regular=true
+// form (as opposed to the implicit pre-change default) by combining it with
+// postmarket=true and asserting the result spans BOTH the regular window
+// (09:30-16:00 ET) and the postmarket window (16:00-20:00 ET). The
+// unfiltered default (regular hours only) holds no candle at or after 16:00,
+// so it could not satisfy the postmarket half of this assertion — proving
+// the combination actually widens the result rather than being a no-op.
+func TestStocks_Candles_RegularWithPostmarket(t *testing.T) {
+	client := setupClient(t)
+	ctx := testContext(t)
+
+	const regularStart, regularEnd = 9*60 + 30, 16 * 60     // 09:30, 16:00 ET
+	const postmarketStart, postmarketEnd = 16 * 60, 20 * 60 // 16:00, 20:00 ET
+
+	candles, _, err := client.Stocks.Candles(ctx, TestStockSymbol,
+		stocks.WithResolution(stocks.Resolution5Min),
+		stocks.WithCandleWindow(stocks.OnDate(liveHistDay)),
+		stocks.WithCandleRegular(true),
+		stocks.WithCandlePostmarket(true),
+	)
+	assertNoError(t, err, "Candles with regular=true, postmarket=true")
+	assertNotEmpty(t, candles, "candles should not be empty")
+
+	var haveRegular, havePostmarket bool
+	for i, c := range candles {
+		m := sessionMinutes(c.Time)
+		switch {
+		case m >= regularStart && m < regularEnd:
+			haveRegular = true
+		case m >= postmarketStart && m <= postmarketEnd:
+			havePostmarket = true
+		default:
+			t.Errorf("candle %d: time %v (minute %d) outside both the regular [%d, %d) and postmarket [%d, %d) windows",
+				i, c.Time, m, regularStart, regularEnd, postmarketStart, postmarketEnd)
+		}
+	}
+	if !haveRegular {
+		t.Error("expected at least one candle inside the regular session window")
+	}
+	if !havePostmarket {
+		t.Error("expected at least one candle inside the postmarket session window, showing regular+postmarket differs from the regular-only default")
 	}
 }
