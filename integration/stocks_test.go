@@ -453,41 +453,37 @@ func TestStocks_Candles_Postmarket(t *testing.T) {
 }
 
 // TestStocks_Candles_Overnight isolates the overnight session
-// (overnight=true, regular=false) and asserts every returned candle falls
-// inside the documented 21:00-04:00 ET window, which wraps midnight (so a
-// candle is checked against hour-of-day alone, independent of which
-// calendar date it lands on). The unfiltered default (regular hours,
-// 09:30-16:00) would fail this bound on every row, so the check still has
-// teeth when the API returns data.
+// (overnight=true, regular=false) and asserts every candle falls inside the
+// documented 21:00-04:00 ET window, which wraps midnight (so a candle is
+// checked against hour-of-day alone, independent of which calendar date it
+// lands on). The unfiltered default (regular hours, 09:30-16:00) would fail
+// this bound on every row.
 //
-// It does not require a non-empty result, and does not assert the
-// documented trading-date behaviour (that a date-only window on a trading
-// date includes the previous calendar day's 21:00 ET candles): a live run
-// against liveHistDay (Monday 2024-06-03, 5-minute resolution) returned zero
-// overnight candles for this account, while the sibling premarket and
-// postmarket session tests on the same day and resolution did not. Neither
-// the API's documentation nor the 5.0.0 release text says whether overnight
-// data exists for an account/date this far back (2.5 years), or whether a
-// Monday's overnight session -- which would start the preceding Sunday, not
-// itself a trading day -- behaves differently from the other three
-// sessions. That is an open question for a person to settle with the API
-// team, not something this test can determine; weakening it to tolerate an
-// empty result is a deliberate deviation from the original intent, made
-// because the stronger assertion cannot be verified here.
+// It also asserts the documented trading-date behaviour: with the overnight
+// session selected, a date-only window on liveOvernightDay (Wednesday
+// 2026-11-25) includes the previous calendar day's 21:00 ET candles, so at
+// least one candle's Eastern calendar date must be 2026-11-24 (Tuesday). The
+// unfiltered regular-session answer has every candle dated liveOvernightDay
+// itself (09:30 to 16:00 ET that same Wednesday) and so cannot satisfy this.
+// See liveOvernightDay's own comment for why this test uses that date rather
+// than liveHistDay.
 func TestStocks_Candles_Overnight(t *testing.T) {
 	client := setupClient(t)
 	ctx := testContext(t)
 
 	const overnightStart, overnightEnd = 21 * 60, 4 * 60 // 21:00 ET .. 04:00 ET (wraps midnight)
+	priorDay := truncDay(liveOvernightDay.AddDate(0, 0, -1))
 
 	candles, _, err := client.Stocks.Candles(ctx, TestStockSymbol,
 		stocks.WithResolution(stocks.Resolution5Min),
-		stocks.WithCandleWindow(stocks.OnDate(liveHistDay)),
+		stocks.WithCandleWindow(stocks.OnDate(liveOvernightDay)),
 		stocks.WithCandleOvernight(true),
 		stocks.WithCandleRegular(false),
 	)
 	assertNoError(t, err, "Candles with overnight=true, regular=false")
+	assertNotEmpty(t, candles, "overnight candles should not be empty")
 
+	var haveCandleOnPriorDay bool
 	for i, c := range candles {
 		m := sessionMinutes(c.Time)
 		// Lenient (inclusive) on both edges, for the same boundary-tie
@@ -496,6 +492,13 @@ func TestStocks_Candles_Overnight(t *testing.T) {
 			t.Errorf("candle %d: time %v (minute %d) outside the overnight window [%d, 1440) U [0, %d)",
 				i, c.Time, m, overnightStart, overnightEnd)
 		}
+		if truncDay(c.Time).Equal(priorDay) {
+			haveCandleOnPriorDay = true
+		}
+	}
+	if !haveCandleOnPriorDay {
+		t.Errorf("expected at least one candle dated %v (the day before %v), showing the trading date's overnight candles start at 21:00 ET the prior calendar day",
+			priorDay, truncDay(liveOvernightDay))
 	}
 }
 
