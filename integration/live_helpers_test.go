@@ -117,6 +117,14 @@ var (
 	liveHistWide = time.Date(2024, 6, 14, 0, 0, 0, 0, time.UTC) // a Friday with data
 )
 
+// liveOvernightDay is the trading date used to probe the overnight session
+// (21:00-04:00 ET). It is kept apart from liveHistDay because the API has no
+// overnight candles before Sunday 2026-12-06 at 21:00 ET, the first overnight
+// session of API release 5.0.0. It is a Monday, so its candles start on the
+// Sunday before it, the "Sunday for Monday" case the API documents for
+// trading dates and the one TestStocks_Candles_Overnight asserts.
+var liveOvernightDay = time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC) // a Monday trading day
+
 // truncDay reduces a time to its UTC calendar date for date-equality checks.
 //
 // It takes the calendar fields as they read in the value's OWN location, so two

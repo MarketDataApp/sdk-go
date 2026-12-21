@@ -141,10 +141,23 @@ func (s *Service) Quotes(ctx context.Context, symbols []string, opts ...QuotesOp
 // [WithCandleWindow], which takes a [DateWindow] built by a helper such as
 // [Between] (an explicit from/to range), [Since] or [Until] (an open-ended
 // range), [OnDate] (a single day), or [LastN]/[LastNUntil] (a fixed number
-// of the most recent candles instead of a range). [WithCandleExtended]
-// controls extended-hours data and [WithCandleAdjustSplits] controls
-// adjustment for stock splits. Window dates are sent to the API as calendar
-// dates, so any time-of-day component is ignored.
+// of the most recent candles instead of a range). [WithCandleExtended] set
+// to true returns every trading session of an intraday resolution; since API
+// release 5.0.0 that includes the overnight session, so the candles of a
+// trading date start at 21:00 ET on the calendar day before it. For the
+// previous behaviour, pre-market through post-market, use
+// [WithCandlePremarket] and [WithCandlePostmarket] instead. Daily and longer
+// resolutions never return extended-hours candles. [WithCandleAdjustSplits]
+// controls adjustment for stock splits. For intraday resolutions,
+// [WithCandlePremarket], [WithCandleRegular], [WithCandlePostmarket], and
+// [WithCandleOvernight] select which trading sessions the candles come from;
+// combining any of them with [WithCandleExtended] set to true, or using any
+// of them with a non-intraday resolution, is rejected with a validation
+// error before any request is made (see [WithCandlePremarket]). Selecting no
+// session at all ([WithCandleRegular] false with no other session true) is
+// not checked client-side; the API rejects it with HTTP 400 (see
+// [WithCandleRegular]). Window dates are sent to the API as calendar dates,
+// so any time-of-day component is ignored.
 //
 // For intraday resolutions ([Resolution1Min] through [Resolution4Hour]),
 // when the window is a bounded range that spans more than one year,

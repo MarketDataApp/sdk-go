@@ -152,6 +152,10 @@ type candleOptions struct {
 	extended        *bool
 	adjustSplits    *bool
 	adjustDividends *bool
+	premarket       *bool
+	regular         *bool
+	postmarket      *bool
+	overnight       *bool
 }
 
 func defaultCandleOptions() *candleOptions {
@@ -172,8 +176,17 @@ func WithCandleWindow(w DateWindow) CandleOption {
 	return candleOptionFunc(func(o *candleOptions) { o.window = w.window() })
 }
 
-// WithCandleExtended controls whether candles include extended-hours data.
-// When omitted the parameter is not sent and the API default applies.
+// WithCandleExtended controls whether intraday candles include every
+// trading session. Since API release 5.0.0, true returns all four sessions:
+// overnight (21:00 to 04:00 ET), pre-market, regular, and post-market, so
+// the candles of a trading date start at 21:00 ET on the calendar day
+// before it (Sunday for Monday), not at 04:00 ET. For the previous
+// behaviour, pre-market through post-market only, use [WithCandlePremarket]
+// and [WithCandlePostmarket], both set to true, instead of this option; it
+// cannot be combined with any of the four session options (see
+// [WithCandlePremarket]). Daily, weekly, monthly, and yearly resolutions
+// never return extended-hours candles. When omitted the parameter is not
+// sent and the API default (false, the regular session only) applies.
 func WithCandleExtended(extended bool) CandleOption {
 	return candleOptionFunc(func(o *candleOptions) { o.extended = &extended })
 }
@@ -190,6 +203,58 @@ func WithCandleAdjustSplits(adjust bool) CandleOption {
 // default applies.
 func WithCandleAdjustDividends(adjust bool) CandleOption {
 	return candleOptionFunc(func(o *candleOptions) { o.adjustDividends = &adjust })
+}
+
+// WithCandlePremarket controls whether intraday candles include the
+// pre-market session (04:00 to 09:30 ET). Candles validates this (and
+// [WithCandleRegular], [WithCandlePostmarket], [WithCandleOvernight]) before
+// any network call: a non-intraday resolution, or combining any of the four
+// with [WithCandleExtended] set to true, returns a [sdkerrors.ValidationError]
+// — the API rejects both with HTTP 400. The API's third documented refusal,
+// a request that selects no session at all, is not checked client-side; see
+// [WithCandleRegular]. When omitted the parameter is not sent and the API
+// default (false) applies.
+func WithCandlePremarket(premarket bool) CandleOption {
+	return candleOptionFunc(func(o *candleOptions) { o.premarket = &premarket })
+}
+
+// WithCandleRegular controls whether intraday candles include the regular
+// session (09:30 to 16:00 ET, or to the early close). Pass false to return
+// only the other sessions selected with [WithCandlePremarket],
+// [WithCandlePostmarket], or [WithCandleOvernight]. Passing false with none
+// of those three set to true selects no session: the SDK does not validate
+// that combination and sends the request, which the API rejects with HTTP
+// 400 ("No session selected"), returned as a [sdkerrors.BadRequestError].
+// See [WithCandlePremarket] for the pre-network validation shared by all
+// four session options. When omitted the parameter is not sent and the API
+// default (true) applies.
+func WithCandleRegular(regular bool) CandleOption {
+	return candleOptionFunc(func(o *candleOptions) { o.regular = &regular })
+}
+
+// WithCandlePostmarket controls whether intraday candles include the
+// post-market session (16:00 to 20:00 ET, or from the early close to 17:00
+// ET). See [WithCandlePremarket] for the pre-network validation shared by
+// all four session options. When omitted the parameter is not sent and the
+// API default (false) applies.
+func WithCandlePostmarket(postmarket bool) CandleOption {
+	return candleOptionFunc(func(o *candleOptions) { o.postmarket = &postmarket })
+}
+
+// WithCandleOvernight controls whether intraday candles include the
+// overnight session (21:00 to 04:00 ET). When the overnight session is
+// selected (this option set to true, or [WithCandleExtended] set to true),
+// the candles of a trading date start at 21:00 ET on the calendar day
+// before it (Sunday for Monday), so a date-only [WithCandleWindow] bound on
+// that trading date includes the Sunday 21:00 candles. The API serves
+// overnight candles from Sunday 2026-12-06 at 21:00 ET on, the first
+// overnight session of API release 5.0.0; earlier dates have no data for
+// this session. See [WithCandlePremarket] for the pre-network validation
+// shared by all four session options — which applies to this option's own
+// true value the same way, independent of [WithCandleExtended]. When
+// omitted the parameter is not sent and the API default (false) applies.
+func WithCandleOvernight(overnight bool) CandleOption {
+	return candleOptionFunc(func(o *candleOptions) { o.overnight = &overnight })
 }
 
 // EarningsOption is a functional option for [Service.Earnings]. The reporting

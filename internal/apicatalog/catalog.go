@@ -82,6 +82,10 @@ func stocksParams() []Param {
 		{"stocks/candles", "extended", "bool", "", "extended-hours", "stocks.WithCandleExtended(true)", q},
 		{"stocks/candles", "adjustsplits", "bool", "", "split adjustment", "stocks.WithCandleAdjustSplits(true)", q},
 		{"stocks/candles", "adjustdividends", "bool", "", "dividend adjustment (default true)", "stocks.WithCandleAdjustDividends(false)", q},
+		{"stocks/candles", "premarket", "bool", "", "pre-market session 04:00-09:30 ET; intraday only, rejects extended=true (default false)", "stocks.WithCandlePremarket(true)", q},
+		{"stocks/candles", "regular", "bool", "", "regular session 09:30-16:00 ET; intraday only, rejects extended=true (default true)", "stocks.WithCandleRegular(false)", q},
+		{"stocks/candles", "postmarket", "bool", "", "post-market session 16:00-20:00 ET; intraday only, rejects extended=true (default false)", "stocks.WithCandlePostmarket(true)", q},
+		{"stocks/candles", "overnight", "bool", "", "overnight session 21:00-04:00 ET; intraday only, rejects extended=true (default false)", "stocks.WithCandleOvernight(true)", q},
 		// stocks/bulkcandles
 		{"stocks/bulkcandles", "symbols", "[]string", "", "comma-separated tickers; omitted entirely for the market-wide snapshot", "Stocks.BulkCandles(ctx, symbols) / BulkCandles(ctx, nil, stocks.WithSnapshot(true))", q},
 		{"stocks/bulkcandles", "resolution", "enum", "", "D only", "stocks.WithBulkResolution(...)", Path},
