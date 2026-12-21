@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `options.WithModel` for `Chain` and `options.WithOptionQuoteModel` for `Quote`, `QuoteHistory`, `Quotes` and `QuotesBySymbol`, and their CSV forms: send a `PricingModel` as the API's `model` parameter (API release 3.0.0).
 - `options.InDTEs(days ...int)`, `options.DTERange(lo, hi int)`, `options.MinDTE(days int)`, and `options.MaxDTE(days int)`: new `options.ExpiryFilter` constructors for the dte parameter's new string-syntax forms — a comma-separated list (`dte=7,30,60`), a range that includes both ends (`dte=30-45`), and at-least / at-most bounds that include the given value (`dte=>=60`, `dte=<=60`) (API release 2.0.0). `options.InDTE(days int)` remains unchanged.
 
+### Changed
+- `stocks.WithCandleExtended(true)` now also returns the overnight session (21:00 to 04:00 ET), so the intraday candles of a trading date start at 21:00 ET on the calendar day before it instead of 04:00 ET. This is a change in the API (release 5.0.0), not in the SDK, which sends the same `extended=true` as before; for the previous behaviour use `stocks.WithCandlePremarket(true)` and `stocks.WithCandlePostmarket(true)` instead.
+
 ## [2.0.0] - 2026-09-02
 
 Initial v2 release. A complete rewrite of the SDK following idiomatic Go

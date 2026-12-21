@@ -123,9 +123,11 @@ func TestCatalog_ParamsAcceptedLive(t *testing.T) {
 				stocks.WithCandleWindow(stocks.OnDate(liveHistDay)), stocks.WithCandlePostmarket(true))
 			return r, e
 		},
+		// liveOvernightDay, not liveHistDay: the overnight session has data
+		// only from 2026-12-06 21:00 ET on (see liveOvernightDay's comment).
 		"stocks/candles|overnight": func() (*marketdata.Response, error) {
 			_, r, e := client.Stocks.Candles(ctx, TestStockSymbol, stocks.WithResolution(stocks.Resolution5Min),
-				stocks.WithCandleWindow(stocks.OnDate(liveHistDay)), stocks.WithCandleOvernight(true))
+				stocks.WithCandleWindow(stocks.OnDate(liveOvernightDay)), stocks.WithCandleOvernight(true))
 			return r, e
 		},
 		// ---- stocks/bulkcandles ----

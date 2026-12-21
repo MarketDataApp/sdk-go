@@ -118,20 +118,12 @@ var (
 )
 
 // liveOvernightDay is the trading date used to probe the overnight session
-// (21:00-04:00 ET) specifically, kept apart from liveHistDay for two
-// reasons. First, overnight-session candles are new depth that the API only
-// started serving once stocks overnight trading became broadly available on
-// venues such as Blue Ocean ATS; liveHistDay (2024-06-03) predates that and a
-// live run against it returned zero overnight candles for this account,
-// while sibling premarket/postmarket probes on the same day did not, so a
-// date from well after that rollout is far more likely to have overnight
-// data. Second, liveHistDay is a Monday, whose "previous calendar day" is a
-// Sunday -- not itself a trading day -- which leaves open whether a
-// weekend-adjacent overnight session behaves like the other three;
-// liveOvernightDay is a Wednesday, so the prior calendar day (Tuesday) is a
-// full trading day with its own regular and extended sessions, removing
-// that uncertainty. It is not near a market holiday or an early close.
-var liveOvernightDay = time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC) // a Wednesday trading day
+// (21:00-04:00 ET). It is kept apart from liveHistDay because the API has no
+// overnight candles before Sunday 2026-12-06 at 21:00 ET, the first overnight
+// session of API release 5.0.0. It is a Monday, so its candles start on the
+// Sunday before it, the "Sunday for Monday" case the API documents for
+// trading dates and the one TestStocks_Candles_Overnight asserts.
+var liveOvernightDay = time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC) // a Monday trading day
 
 // truncDay reduces a time to its UTC calendar date for date-equality checks.
 //

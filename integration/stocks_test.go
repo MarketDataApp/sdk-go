@@ -460,12 +460,15 @@ func TestStocks_Candles_Postmarket(t *testing.T) {
 // this bound on every row.
 //
 // It also asserts the documented trading-date behaviour: with the overnight
-// session selected, a date-only window on liveOvernightDay (Wednesday
-// 2026-11-25) includes the previous calendar day's 21:00 ET candles, so at
-// least one candle's Eastern calendar date must be 2026-11-24 (Tuesday). The
-// unfiltered regular-session answer has every candle dated liveOvernightDay
-// itself (09:30 to 16:00 ET that same Wednesday) and so cannot satisfy this.
-// See liveOvernightDay's own comment for why this test uses that date rather
+// session selected, a date-only window on liveOvernightDay (Monday
+// 2026-12-07) includes the previous calendar day's 21:00 ET candles, so at
+// least one candle's Eastern calendar date must be 2026-12-06 (Sunday), the
+// "Sunday for Monday" case the API documents. The unfiltered regular-session
+// answer has every candle dated liveOvernightDay itself (09:30 to 16:00 ET
+// that same Monday) and so cannot satisfy this. truncDay reads the calendar
+// fields in the candle's own Eastern location, so a Sunday 21:00 ET candle
+// compares equal to priorDay, the UTC midnight of 2026-12-06. See
+// liveOvernightDay's own comment for why this test uses that date rather
 // than liveHistDay.
 func TestStocks_Candles_Overnight(t *testing.T) {
 	client := setupClient(t)

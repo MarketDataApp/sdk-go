@@ -175,13 +175,16 @@ func isIntraday(r Resolution) bool {
 	return false
 }
 
-// validateSessionOptions rejects, before any network call, the two
-// combinations the API itself rejects with HTTP 400 for premarket, regular,
+// validateSessionOptions rejects, before any network call, two of the three
+// combinations the API rejects with HTTP 400 for premarket, regular,
 // postmarket, and overnight: any of them combined with extended=true, or
-// any of them used with a non-intraday resolution. It only looks at the
-// fields WithCandlePremarket, WithCandleRegular, WithCandlePostmarket, and
-// WithCandleOvernight set, so a call that uses none of those four options
-// is validated exactly as it was before their addition.
+// any of them used with a non-intraday resolution. The third, regular=false
+// with no other session set to true ("No session selected"), is not
+// validated here: the request is sent and the API's HTTP 400 comes back as a
+// BadRequestError. It only looks at the fields WithCandlePremarket,
+// WithCandleRegular, WithCandlePostmarket, and WithCandleOvernight set, so a
+// call that uses none of those four options is validated exactly as it was
+// before their addition.
 func validateSessionOptions(o *candleOptions) error {
 	if o.premarket == nil && o.regular == nil && o.postmarket == nil && o.overnight == nil {
 		return nil
