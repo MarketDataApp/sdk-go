@@ -168,6 +168,19 @@ func TestFetchFormattedMap_SingleKey(t *testing.T) {
 	}
 }
 
+func TestFetchFormattedMap_SingleKey_NoContent(t *testing.T) {
+	client := testFormattedClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	got, err := FetchFormattedMap(context.Background(), client, []string{"AAPL"},
+		func(sym string) (string, url.Values, error) { return "options/quotes/" + sym + "/", nil, nil },
+		"csv", NewCSV)
+	if err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("FetchFormattedMap() = %v, %v, want an empty map for a 204 response", got, err)
+	}
+}
+
 func TestFetchFormattedMap_SingleKey_Error(t *testing.T) {
 	client := testFormattedClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/csv")
