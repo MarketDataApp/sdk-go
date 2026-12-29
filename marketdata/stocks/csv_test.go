@@ -249,9 +249,7 @@ func TestCSVService_ErrorPropagatesWithCSVParsedMessage(t *testing.T) {
 }
 
 func TestCSVService_NoDataStatusIsNotAnError(t *testing.T) {
-	// Verified live: a genuine no-data condition on a CSV candles request
-	// can come back 200 with a degenerate body instead of 404 — the facet
-	// has no NoData concept and just hands back whatever text the API sent.
+	// A candle request can return HTTP 200 with a placeholder.
 	svc := testCSVService(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/csv")
 		_, _ = w.Write([]byte("0\n\"\"\n"))
@@ -261,16 +259,13 @@ func TestCSVService_NoDataStatusIsNotAnError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Candles() error = %v, want nil", err)
 	}
-	if got.CSV() != "0\n\"\"\n" {
-		t.Errorf("CSV() = %q, want the raw body passed through as-is", got.CSV())
+	if !got.NoData || got.CSV() != "" {
+		t.Errorf("NoData = %v, CSV = %q, want an empty answer", got.NoData, got.CSV())
 	}
 }
 
 func TestCSVService_ActualHTTP404IsAlsoNotAnError(t *testing.T) {
-	// Distinct from the case above: if the API ever *does* send a real 404
-	// for a CSV-formatted request, that must not be treated as an error
-	// either — matching GetFormatted's own "404/204 pass through like Get's
-	// NoData carve-out, just without synthesizing NoData" contract.
+	// A 404 without an error message is also an empty answer.
 	svc := testCSVService(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(404)
@@ -281,8 +276,8 @@ func TestCSVService_ActualHTTP404IsAlsoNotAnError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Candles() error = %v, want nil (404 must not error)", err)
 	}
-	if got.CSV() != `{"s":"no_data"}` {
-		t.Errorf("CSV() = %q, want the raw 404 body passed through as-is", got.CSV())
+	if !got.NoData || got.CSV() != "" {
+		t.Errorf("NoData = %v, CSV = %q, want an empty answer", got.NoData, got.CSV())
 	}
 }
 

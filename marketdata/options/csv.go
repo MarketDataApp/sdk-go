@@ -10,10 +10,8 @@ import (
 )
 
 // CSVService is the CSV facet of options, reached through [Service.AsCSV].
-// Every endpoint here returns a [response.CSVResponse] carrying the API's
-// raw CSV text — see ADR-018 for why this exists alongside the typed JSON
-// methods on [Service]. The SDK does not parse the CSV into rows; callers
-// get the text exactly as the API sent it.
+// Each [response.CSVResponse] carries CSV text without a leading UTF-8 BOM.
+// NoData is true for empty answers. See ADR-018.
 //
 // [Service.Lookup] has no CSV facet: it resolves to a single OCC symbol
 // string, not tabular data.
@@ -60,17 +58,13 @@ func (s *CSVService) Quote(ctx context.Context, optionSymbol string, opts ...Quo
 // per symbol (mirroring [Service.Quotes]' own per-symbol fan-out), and
 // returns a map keyed by option symbol instead of merging into one result
 // — each contract's CSV text is independent, unlike candle chunks of the
-// same time series. The first error cancels the remaining in-flight
-// requests (ADR-014).
+// same time series. Empty answers and unknown contracts are omitted, even
+// for a batch of one. Other errors cancel the remaining requests (ADR-014).
 //
 // The options apply to every symbol in the batch, so a historical window is
 // expressible for a watchlist and not only for a single contract — the same
 // reason [Service.Quotes] takes a slice plus options rather than a variadic
 // symbol list.
-//
-// Unlike [Service.Quotes], there is no NoData omission: every requested
-// symbol gets an entry in the map holding whatever the API returned for it
-// (see ADR-018 — the CSV/HTML facets have no NoData concept).
 func (s *CSVService) Quotes(ctx context.Context, optionSymbols []string, opts ...QuoteOption) (map[string]*response.CSVResponse, error) {
 	if len(optionSymbols) == 0 {
 		return nil, &sdkerrors.ValidationError{Field: "optionSymbols", Message: "at least one option symbol is required"}

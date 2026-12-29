@@ -21,7 +21,7 @@ import (
 type Response struct {
 	*http.Response
 
-	// NoData is true when a 404 indicated no data was available (not an error).
+	// NoData is true for an empty answer, including a CSV no-data placeholder.
 	NoData bool
 
 	// RateLimit contains per-request rate limit metadata (request-scoped).
@@ -62,10 +62,8 @@ func (r *Response) SaveToFile(path string) error {
 	return os.WriteFile(path, r.body, 0644)
 }
 
-// Body returns the raw response body exactly as the API sent it, for logging,
-// debugging, or decoding a payload the typed models do not cover. The SDK reads
-// http.Response.Body to completion when the request is made, so the embedded
-// field is already drained; this is the only way to reach the bytes.
+// Body returns the cached response body. For CSV this is the same normalized
+// content as CSV(). The SDK drains http.Response.Body during the request.
 //
 // The returned slice is a copy: mutating it cannot corrupt a later
 // [Response.SaveToFile] or a second call. It is nil when no body was captured.
@@ -117,16 +115,13 @@ func NewNoData(httpResp *internalhttp.Response) *Response {
 	}
 }
 
-// CSVResponse carries a raw CSV response body (requested with format=csv;
-// see ADR-018) alongside the same per-request metadata as Response. Unlike
-// Response, it has no NoData field: the API's own no-data signal is not
-// consistent between JSON and CSV (verified live — see ADR-018), so the raw
-// body is handed to the caller exactly as the API sent it, whatever it is.
+// CSVResponse carries CSV text and per-request metadata. An empty answer
+// sets NoData and saves as a zero-byte file (see ADR-018).
 type CSVResponse struct {
 	Response
 }
 
-// CSV returns the raw CSV response text, exactly as the API sent it.
+// CSV returns the CSV text without a leading UTF-8 BOM, or "" for NoData.
 func (r *CSVResponse) CSV() string {
 	return string(r.body)
 }
@@ -134,7 +129,9 @@ func (r *CSVResponse) CSV() string {
 // NewCSV creates a CSVResponse from an internal HTTP response requested
 // with format=csv.
 func NewCSV(httpResp *internalhttp.Response) *CSVResponse {
-	return &CSVResponse{Response: *New(httpResp)}
+	r := New(httpResp)
+	r.body, r.NoData = csvBody(httpResp)
+	return &CSVResponse{Response: *r}
 }
 
 // HTMLResponse carries a raw HTML response body (requested with

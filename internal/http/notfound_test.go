@@ -140,6 +140,34 @@ func TestGetFormatted_NotFoundWithErrMsgIsNotFoundError(t *testing.T) {
 	}
 }
 
+func TestGetFormatted_CSVErrorTable(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{404, "error,No option found.\r\n", "No option found."},
+		{404, "no_data,Symbol not found.\r\n", "Symbol not found."},
+		{404, "\ufeffs,errmsg\r\nno_data,Unknown symbol.\r\n", "Unknown symbol."},
+		{400, "\ufefferror,\"Invalid symbol, please retry.\"\r\n", "Invalid symbol, please retry."},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			c, closeFn := clientFor(t, tc.status, "text/csv; charset=utf-8", tc.body)
+			defer closeFn()
+			_, err := c.GetFormatted(context.Background(), "options/quotes/XYZ/", nil, "csv")
+			var nf *sdkerrors.NotFoundError
+			var bad *sdkerrors.BadRequestError
+			if tc.status == 404 {
+				if !errors.As(err, &nf) || nf.Message != tc.want {
+					t.Fatalf("got %v, want NotFoundError with %q", err, tc.want)
+				}
+			} else if !errors.As(err, &bad) || bad.Message != tc.want {
+				t.Fatalf("got %v, want BadRequestError with %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestGetFormatted_NotFoundWithoutErrMsgStaysRaw(t *testing.T) {
 	c, closeFn := clientFor(t, 404, "text/csv; charset=utf-8", wire404EmptyCSV)
 	defer closeFn()

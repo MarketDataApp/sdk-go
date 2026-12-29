@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -380,10 +382,80 @@ func TestFetchFormattedChunked_DropsNoDataChunkWithoutHeaders(t *testing.T) {
 	}
 }
 
-// TestFetchFormattedChunked_AllChunksNoData verifies the degenerate case
-// hands back the API's own no-data body rather than an empty string: these
-// formats have no NoData concept (ADR-018), so the caller has to be able to
-// see what the API actually said.
+func TestFetchFormatted_CSVNoData(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"headers", 200, liveNoDataCSV},
+		{"no headers", 200, liveNoDataCSVNoHeaders},
+		{"BOM", 200, "\ufeff" + liveNoDataCSV},
+		{"cache miss", 204, ""},
+		{"markerless 404", 404, "s,nextTime,prevTime\r\nno_data,,\r\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := testFormattedClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/csv")
+				w.Header().Set("X-Api-Ratelimit-Remaining", "123")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			})
+			got, err := FetchFormatted(context.Background(), client, "stocks/quotes/AAPL/", nil, "csv", NewCSV)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !got.NoData || got.CSV() != "" || len(got.Body()) != 0 {
+				t.Fatalf("NoData = %v, CSV = %q, want an empty result", got.NoData, got.CSV())
+			}
+			if got.StatusCode != tc.status || got.RateLimit.Remaining != 123 {
+				t.Fatalf("metadata lost: %v", got)
+			}
+			path := filepath.Join(t.TempDir(), "empty.csv")
+			if err := got.SaveToFile(path); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(path); err != nil || len(data) != 0 {
+				t.Fatalf("saved %q, %v, want an empty file", data, err)
+			}
+		})
+	}
+}
+
+func TestFetchFormattedChunked_CSVMetadataAndBOM(t *testing.T) {
+	client := testFormattedClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/csv")
+		switch r.URL.Query().Get("from") {
+		case "1":
+			w.WriteHeader(404)
+			_, _ = w.Write([]byte("s,nextTime,prevTime\r\nno_data,,\r\n"))
+		case "2":
+			_, _ = w.Write([]byte("t,c\r\n2,10\r\n"))
+		case "3":
+			_, _ = w.Write([]byte("\ufeff" + liveNoDataCSV))
+		case "4":
+			w.Header().Set("X-Api-Ratelimit-Remaining", "42")
+			_, _ = w.Write([]byte("\ufefft,c\r\n4,11\r\n"))
+		case "5":
+			w.WriteHeader(204)
+		case "6":
+			w.WriteHeader(404)
+			_, _ = w.Write([]byte("no_data,Symbol not found.\r\n"))
+		}
+	})
+	var chunks []url.Values
+	for _, from := range []string{"1", "2", "3", "4", "5", "6"} {
+		chunks = append(chunks, url.Values{"from": {from}})
+	}
+	got, err := FetchFormattedChunked(context.Background(), client, "stocks/candles/60/RIVN/", chunks, "csv", NewCSV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.NoData || got.CSV() != "t,c\r\n2,10\r\n4,11\r\n" || got.RateLimit.Remaining != 42 {
+		t.Fatalf("merged CSV = %q, metadata = %v", got.CSV(), got)
+	}
+}
+
 func TestFetchFormattedChunked_AllChunksNoData(t *testing.T) {
 	client := testFormattedClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/csv")
@@ -398,8 +470,8 @@ func TestFetchFormattedChunked_AllChunksNoData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchFormattedChunked() error = %v", err)
 	}
-	if got.CSV() != liveNoDataCSV {
-		t.Errorf("CSV() = %q, want the API's own no-data body %q", got.CSV(), liveNoDataCSV)
+	if !got.NoData || got.CSV() != "" {
+		t.Errorf("NoData = %v, CSV = %q, want an empty result", got.NoData, got.CSV())
 	}
 }
 

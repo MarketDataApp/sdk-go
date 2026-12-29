@@ -3,10 +3,12 @@ package response
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/url"
 
 	"github.com/MarketDataApp/sdk-go/v2/internal/fanout"
 	internalhttp "github.com/MarketDataApp/sdk-go/v2/internal/http"
+	"github.com/MarketDataApp/sdk-go/v2/internal/sdkerrors"
 )
 
 // FetchFormatted issues a GET requesting a non-JSON wire format (format=csv
@@ -21,6 +23,25 @@ func FetchFormatted[R any](ctx context.Context, httpClient *internalhttp.Client,
 		return zero, err
 	}
 	return wrap(httpResp), nil
+}
+
+// A missing CSV part contributes no rows. Preserve its response so an
+// all-empty batch still has metadata. Other errors cancel the fan-out.
+func fetchFormattedPart(ctx context.Context, client *internalhttp.Client, path string, params url.Values, format string) (*internalhttp.Response, error) {
+	r, err := client.GetFormatted(ctx, path, params, format)
+	if format == "csv" && r != nil && errors.Is(err, sdkerrors.ErrNotFound) {
+		return r, nil
+	}
+	return r, err
+}
+
+func csvBody(r *internalhttp.Response) ([]byte, bool) {
+	body := bytes.TrimPrefix(r.Body, []byte("\ufeff"))
+	if IsNoData(r.StatusCode) || noDataChunk(body) {
+		// SaveToFile distinguishes a captured empty body from an absent body.
+		return []byte{}, true
+	}
+	return body, false
 }
 
 // FetchFormattedChunked issues one request per element of chunkParams
@@ -45,7 +66,7 @@ func FetchFormattedChunked[R any](ctx context.Context, httpClient *internalhttp.
 	}
 
 	resps, err := fanout.Run(ctx, len(chunkParams), func(ctx context.Context, i int) (*internalhttp.Response, error) {
-		return httpClient.GetFormatted(ctx, path, chunkParams[i], format)
+		return fetchFormattedPart(ctx, httpClient, path, chunkParams[i], format)
 	})
 	if err != nil {
 		return zero, err
@@ -54,16 +75,18 @@ func FetchFormattedChunked[R any](ctx context.Context, httpClient *internalhttp.
 	bodies := make([][]byte, 0, len(resps))
 	var lastWithData *internalhttp.Response
 	for _, r := range resps {
-		if noDataChunk(r.Body) {
-			continue
+		body := r.Body
+		if format == "csv" {
+			var empty bool
+			if body, empty = csvBody(r); empty {
+				continue
+			}
 		}
-		bodies = append(bodies, r.Body)
+		bodies = append(bodies, body)
 		lastWithData = r
 	}
 	if lastWithData == nil {
-		// Every chunk was empty. There is no NoData concept in these
-		// formats (ADR-018), so hand back the API's own no-data body rather
-		// than inventing an empty one: the caller sees what it sent.
+		// NewCSV keeps the last response's metadata and marks it NoData.
 		return wrap(resps[len(resps)-1]), nil
 	}
 
@@ -76,37 +99,40 @@ func FetchFormattedChunked[R any](ctx context.Context, httpClient *internalhttp.
 // options do not validate), cancelling the rest on the first error
 // (ADR-014) — used by facets whose JSON counterpart fans out
 // per-symbol into a slice instead of merging into one result (e.g.
-// options.Quotes). Unlike the JSON path, there is no NoData omission: every
-// key gets an entry in the returned map holding whatever the API sent for
-// it, since these facets have no NoData concept (see ADR-018).
+// options.Quotes). CSV batches omit missing contracts and empty answers,
+// including when the batch contains just one key.
 func FetchFormattedMap[K comparable, R any](ctx context.Context, httpClient *internalhttp.Client, keys []K, requestFor func(K) (path string, params url.Values, err error), format string, wrap func(*internalhttp.Response) R) (map[K]R, error) {
-	if len(keys) == 1 {
-		path, params, err := requestFor(keys[0])
-		if err != nil {
-			return nil, err
-		}
-		r, err := FetchFormatted(ctx, httpClient, path, params, format, wrap)
-		if err != nil {
-			return nil, err
-		}
-		return map[K]R{keys[0]: r}, nil
-	}
-
-	resps, err := fanout.Run(ctx, len(keys), func(ctx context.Context, i int) (R, error) {
+	fetch := func(ctx context.Context, i int) (*internalhttp.Response, error) {
 		path, params, err := requestFor(keys[i])
 		if err != nil {
-			var zero R
-			return zero, err
+			return nil, err
 		}
-		return FetchFormatted(ctx, httpClient, path, params, format, wrap)
-	})
-	if err != nil {
-		return nil, err
+		return fetchFormattedPart(ctx, httpClient, path, params, format)
+	}
+
+	var resps []*internalhttp.Response
+	if len(keys) == 1 {
+		r, err := fetch(ctx, 0)
+		if err != nil {
+			return nil, err
+		}
+		resps = []*internalhttp.Response{r}
+	} else {
+		var err error
+		resps, err = fanout.Run(ctx, len(keys), fetch)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	out := make(map[K]R, len(keys))
 	for i, key := range keys {
-		out[key] = resps[i]
+		if format == "csv" {
+			if _, empty := csvBody(resps[i]); empty {
+				continue
+			}
+		}
+		out[key] = wrap(resps[i])
 	}
 	return out, nil
 }
@@ -146,7 +172,9 @@ const (
 // placeholder lines reappear in the output — rather than discarding data.
 func noDataChunk(body []byte) bool {
 	sawEmptyMarker := false
-	for _, line := range bytes.Split(body, []byte("\n")) {
+	for len(body) > 0 {
+		line, rest, _ := bytes.Cut(body, []byte("\n"))
+		body = rest
 		line = bytes.TrimRight(line, "\r")
 		switch {
 		case len(line) == 0:

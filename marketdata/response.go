@@ -12,9 +12,8 @@ type Response = response.Response
 // This is request-scoped and deterministic, unlike client-level rate limits.
 type RateLimitMeta = response.RateLimitMeta
 
-// CSVResponse carries a raw CSV response body — see the AsCSV() facet on
-// each service (e.g. [github.com/MarketDataApp/sdk-go/v2/marketdata/stocks.Service.AsCSV])
-// and ADR-018 for the design rationale.
+// CSVResponse carries CSV text without a leading UTF-8 BOM. NoData is true
+// for empty answers, which save as zero-byte files. See ADR-018.
 type CSVResponse = response.CSVResponse
 
 // HTMLResponse carries a raw HTML response body. Reserved: no service

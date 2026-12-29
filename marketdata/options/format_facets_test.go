@@ -2,6 +2,7 @@ package options
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"sync"
@@ -11,6 +12,7 @@ import (
 
 	internalhttp "github.com/MarketDataApp/sdk-go/v2/internal/http"
 	"github.com/MarketDataApp/sdk-go/v2/internal/retry"
+	"github.com/MarketDataApp/sdk-go/v2/internal/sdkerrors"
 )
 
 // --- path builders ---
@@ -270,6 +272,45 @@ func TestCSVService_Quotes_MultipleFanOut(t *testing.T) {
 		if got[sym].CSV() != want {
 			t.Errorf("result[%q].CSV() = %q, want %q", sym, got[sym].CSV(), want)
 		}
+	}
+}
+
+func TestCSVService_Quotes_OmitsMissingContracts(t *testing.T) {
+	const valid = "AAPL250117C00150000"
+	const empty = "AAPL250117C00151000"
+	const missing = "AAPL250117C00152000"
+	const missingNoHeaders = "AAPL250117C00153000"
+	svc := newTestService(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/csv")
+		switch r.URL.Path {
+		case "/v1/options/quotes/" + valid + "/":
+			_, _ = w.Write([]byte("\ufeffbid,ask\n1,2\n"))
+		case "/v1/options/quotes/" + empty + "/":
+			_, _ = w.Write([]byte("0\r\n\"\"\r\n"))
+		case "/v1/options/quotes/" + missing + "/":
+			w.WriteHeader(404)
+			_, _ = w.Write([]byte("s,errmsg\r\nerror,No option found.\r\n"))
+		case "/v1/options/quotes/" + missingNoHeaders + "/":
+			w.WriteHeader(404)
+			_, _ = w.Write([]byte("error,No option found.\r\n"))
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})).AsCSV()
+
+	ctx := context.Background()
+	got, err := svc.Quotes(ctx, []string{empty, missing, valid, missingNoHeaders})
+	if err != nil || len(got) != 1 || got[valid] == nil || got[valid].CSV() != "bid,ask\n1,2\n" {
+		t.Fatalf("mixed batch = %v, %v, want only the valid contract", got, err)
+	}
+	for _, symbols := range [][]string{{empty}, {missing}, {empty, missingNoHeaders}} {
+		got, err := svc.Quotes(ctx, symbols)
+		if err != nil || got == nil || len(got) != 0 {
+			t.Errorf("Quotes(%v) = %v, %v, want an empty map", symbols, got, err)
+		}
+	}
+	if _, err := svc.Quote(ctx, missingNoHeaders); !errors.Is(err, sdkerrors.ErrNotFound) {
+		t.Fatalf("single Quote error = %v, want ErrNotFound", err)
 	}
 }
 

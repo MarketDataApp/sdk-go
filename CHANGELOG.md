@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `options.WithModel` for `Chain` and `options.WithOptionQuoteModel` for `Quote`, `QuoteHistory`, `Quotes` and `QuotesBySymbol`, and their CSV forms: send a `PricingModel` as the API's `model` parameter (API release 3.0.0).
 - `options.InDTEs(days ...int)`, `options.DTERange(lo, hi int)`, `options.MinDTE(days int)`, and `options.MaxDTE(days int)`: new `options.ExpiryFilter` constructors for the dte parameter's new string-syntax forms — a comma-separated list (`dte=7,30,60`), a range that includes both ends (`dte=30-45`), and at-least / at-most bounds that include the given value (`dte=>=60`, `dte=<=60`) (API release 2.0.0). `options.InDTE(days int)` remains unchanged.
 
+### Fixed
+- CSV responses now mark empty answers as `NoData` and save them as empty files. Headerless error tables preserve the API message. Candle merges and option quote batches omit missing parts and strip leading UTF-8 byte order marks (#39).
+
 ## [2.0.0] - 2026-09-02
 
 Initial v2 release. A complete rewrite of the SDK following idiomatic Go

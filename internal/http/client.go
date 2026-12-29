@@ -1066,12 +1066,8 @@ func mediaTypeForFormat(format string) string {
 // body as-is — no JSON decoding. Logs any terminal failure at ERROR (see
 // logTerminalFailure), same as Get.
 //
-// Unlike Get, this has no NoData concept: the API's own "no data" body
-// shape is not consistent between JSON (404, a typed no-data body) and
-// these formats (verified live: the same no-data condition on a
-// CSV-formatted candles request comes back 200 with a degenerate body, not
-// 404) — so 404/204 are passed through like any other status rather than
-// specially interpreted. The caller gets whatever text came back.
+// The CSV response layer handles no-data placeholders, markerless 404s
+// and 204s. A 404 carrying an error message still returns NotFoundError.
 func (c *Client) GetFormatted(ctx context.Context, path string, params url.Values, format string) (*Response, error) {
 	// Copy before setting "format": the map belongs to the caller and must
 	// not be mutated (the same contract Do documents for its own default
@@ -1115,12 +1111,7 @@ func (c *Client) GetFormatted(ctx context.Context, path string, params url.Value
 		return resp, err
 	}
 
-	// 404/204 are the API's no-data signal for JSON — Get treats them as
-	// success and lets the service layer set NoData. There is no NoData
-	// concept here (see the doc comment above), but the same statuses still
-	// must not be treated as *errors*: they're the same "found nothing, not
-	// a failure" condition, just carrying whatever body this format put in
-	// a 200 would put there. Only a genuine >=400 elsewhere is an error.
+	// Preserve the raw body and status for the format-specific wrapper.
 	if resp.StatusCode == 404 || resp.StatusCode == 204 {
 		return resp, nil
 	}
@@ -1152,15 +1143,18 @@ type apiErrorResponse struct {
 // format, not always JSON (see ADR-018). Read by column name rather than
 // position so it degrades gracefully (empty fields, handled the same as a
 // JSON body missing those keys) if a status code's CSV shape omits a
-// column this SDK hasn't observed. Malformed or truncated CSV yields a
-// zero-value apiErrorResponse, same as a JSON parse failure does today.
+// column this SDK hasn't observed. With headers disabled the API sends a
+// single s,errmsg row. Malformed or truncated tables yield a zero value.
 func parseCSVErrorFields(body []byte) apiErrorResponse {
-	r := csv.NewReader(bytes.NewReader(body))
+	r := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(body, []byte("\ufeff"))))
 	header, err := r.Read()
 	if err != nil {
 		return apiErrorResponse{}
 	}
 	row, err := r.Read()
+	if err == io.EOF && len(header) == 2 && (header[0] == "error" || header[0] == "no_data") {
+		return apiErrorResponse{Status: header[0], ErrMsg: header[1]}
+	}
 	if err != nil {
 		return apiErrorResponse{}
 	}

@@ -1,7 +1,7 @@
 # ADR-018: CSV and HTML Response Facets
 
 ## Status
-Accepted (2026-08-05).
+Accepted (2026-08-05). Amended for CSV empty answers and error tables in #39.
 
 ## Context
 
@@ -44,10 +44,8 @@ Verified live against the production API before designing the Go facets
 - **The candles endpoint's "no data" signal is inconsistent between
   formats.** The same out-of-range request that returns `HTTP 404` with
   `{"s":"no_data",...}` for JSON returns `HTTP 200` with a degenerate body
-  (`0\n""`) for `format=csv`. This is API behavior, not an SDK choice, and
-  it means the JSON path's `NoData` contract cannot be replicated
-  faithfully for CSV/HTML without inventing a sentinel-body-sniffing rule
-  the API does not document or guarantee.
+  (`0\n""`) for `format=csv`. Detecting it requires recognizing an
+  observed wire shape that the API does not guarantee.
 
 ## Decision
 
@@ -123,16 +121,19 @@ between `isHtml()` (public) and `asHtml()` (package-private).
   same fields the JSON path populates) before falling into the existing
   status-code-to-error-type switch, so `RateLimitError`, `BadRequestError`,
   etc. carry the real `errmsg` regardless of which facet produced them.
-  Malformed or short CSV degrades to the same generic-status-text fallback
-  the JSON path already had for unparseable bodies — no new failure mode.
-- **NoData inconsistency**: resolved by *not* replicating `NoData` for
-  CSV/HTML at all. `CSVResponse`/`HTMLResponse` have no `NoData` field;
-  `internal/http.Client.GetFormatted` treats 404/204 as success (not an
-  error) the same way `Get` does, but returns the raw body exactly as the
-  API sent it rather than synthesizing a no-data marker. A caller gets
-  whatever text the API returns for a given status/format combination,
-  including the `0\n""` degenerate candles body — documented here rather
-  than silently masked or guessed at.
+  A headerless error response is recognized only when it has one row
+  containing two fields and the first field is `error` or `no_data`.
+  Malformed tables retain the generic HTTP status fallback.
+- **CSV empty answers** use the existing `Response.NoData` field. A 204,
+  a markerless 404 or either observed CSV placeholder yields an empty
+  body, so `SaveToFile` creates a zero-byte file. A single request with
+  a 404 and an error message returns `NotFoundError`.
+- **CSV batches** omit empty and missing (404) parts before merging candle
+  data or filling the options quote map. Other errors cancel the batch.
+  All-empty candles retain the final response's metadata and set `NoData`.
+  An all-empty quote batch returns an empty map. A leading UTF-8 BOM
+  is removed from each CSV body before checking for placeholders or
+  repeated headers. HTML remains a raw response.
 
 ### Alternatives considered
 
@@ -146,11 +147,11 @@ between `isHtml()` (public) and `asHtml()` (package-private).
   for Go specifically: the existing JSON path already extracts and embeds
   `errmsg`, and silently degrading error quality only for these two facets
   would be a regression a caller could hit without any signal.
-- **Replicate NoData by sniffing the `0\n""` candles body.** Rejected as
-  fragile: that exact body is observed, not documented or contractually
-  guaranteed by the API, and sniffing it would silently break if the API
-  ever changes the shape without notice — worse than a caller seeing the
-  raw text and deciding for themselves.
+- **Pass through every CSV placeholder.** The original decision avoided
+  recognizing undocumented bodies. Candle merging now already requires
+  this check, and `TestWireShape_FormattedNoData` monitors both fixtures.
+  Sharing the check across CSV requests keeps their behavior consistent
+  while leaving unfamiliar shapes available to the caller.
 
 ## Consequences
 

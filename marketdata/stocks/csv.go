@@ -8,10 +8,8 @@ import (
 )
 
 // CSVService is the CSV facet of stocks, reached through [Service.AsCSV].
-// Every endpoint here returns a [response.CSVResponse] carrying the API's
-// raw CSV text — see ADR-018 for why this exists alongside the typed JSON
-// methods on [Service]. The SDK does not parse the CSV into rows; callers
-// get the text exactly as the API sent it.
+// Each [response.CSVResponse] carries CSV text without a leading UTF-8 BOM.
+// NoData is true for empty answers. See ADR-018.
 //
 // The universal params that only cohere with CSV — [github.com/MarketDataApp/sdk-go/v2/marketdata.WithColumns],
 // [github.com/MarketDataApp/sdk-go/v2/marketdata.WithAddHeaders], and
